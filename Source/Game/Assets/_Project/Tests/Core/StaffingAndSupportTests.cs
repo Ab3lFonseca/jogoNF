@@ -25,8 +25,8 @@ namespace Game.Core.Tests
             var config = new SimulationConfig();
             NewSim(config, out var state);
 
-            Assert.That(state.Candidates.Count, Is.EqualTo(config.CandidatePoolSize));
-            foreach (var c in state.Candidates)
+            Assert.That(state.Candidates.Count, Is.EqualTo(config.CandidatePoolSize + config.InternsPerPool));
+            foreach (var c in state.Candidates.Where(c => !c.IsIntern))
             {
                 Assert.That(c.Skill, Is.InRange(config.CandidateMinSkill, config.CandidateMaxSkill));
                 double market = config.SalaryBaseCents + config.SalaryPerSkillPointCents * (double)c.Skill;
@@ -48,7 +48,7 @@ namespace Game.Core.Tests
             sim.AdvanceDays(7); // segunda 11/01 00:00
 
             Assert.That(refreshes, Is.EqualTo(1));
-            Assert.That(state.Candidates.Count, Is.EqualTo(config.CandidatePoolSize));
+            Assert.That(state.Candidates.Count, Is.EqualTo(config.CandidatePoolSize + config.InternsPerPool));
             Assert.That(state.Candidates.Any(c => firstIds.Contains(c.Id)), Is.False, "A leva anterior deveria ter sido substituída.");
         }
 

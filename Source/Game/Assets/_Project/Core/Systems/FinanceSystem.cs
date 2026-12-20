@@ -8,8 +8,8 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Fechamento mensal no primeiro minuto de cada mês: recebe as mensalidades e paga imposto sobre a
-    /// receita, aluguel do escritório, infraestrutura, salários, encargos dos contratados e custo por funcionário.
-    /// Três meses seguidos com caixa negativo levam à falência. Empréstimos e pro rata ficam para depois.
+    /// receita, aluguel do escritório, infraestrutura, parcela de empréstimo, salários, encargos dos contratados e custo por funcionário.
+    /// Três meses seguidos com caixa negativo levam à falência. Pro rata fica para depois.
     /// </summary>
     public sealed class FinanceSystem : ISimulationSystem
     {
@@ -29,8 +29,29 @@ namespace Game.Core.Systems
         /// <summary>Custo mensal de uma pessoa: salário, encargos (exceto pró-labore do fundador) e custo fixo por cabeça.</summary>
         public static Money MonthlyCost(SimulationConfig config, EmployeeState employee)
         {
+            // Bolsa de estágio não tem encargos de CLT; o fundador recebe pró-labore.
+            if (employee.IsIntern) return new Money(employee.MonthlySalaryCents + config.InternOverheadMonthlyCents);
             long charges = employee.IsFounder ? 0 : RoundCents(employee.MonthlySalaryCents * config.PayrollChargesRate);
             return new Money(employee.MonthlySalaryCents + charges + config.EmployeeOverheadMonthlyCents);
+        }
+
+        /// <summary>Limite de crédito hoje: base + k × receita recorrente, com teto, arredondado para R$ 1.000.</summary>
+        public static long LoanLimitCents(SimulationConfig config, GameState state)
+        {
+            long mrr = 0;
+            foreach (var c in state.Clients) mrr += c.MonthlyFeeCents;
+            double limit = Math.Min(config.LoanMaxLimitCents, config.LoanBaseLimitCents + config.LoanLimitPerMonthlyRevenue * mrr);
+            const long step = 1_000_00;
+            return (long)Math.Floor(limit / step) * step;
+        }
+
+        /// <summary>Parcela fixa da tabela Price.</summary>
+        public static long LoanInstallmentCents(SimulationConfig config, long principalCents)
+        {
+            double i = config.LoanMonthlyInterestRate;
+            int n = config.LoanInstallments;
+            double pmt = i == 0 ? principalCents / (double)n : principalCents * i / (1.0 - Math.Pow(1.0 + i, -n));
+            return (long)Math.Ceiling(pmt);
         }
 
         /// <summary>Folha e custos fixos previstos para o próximo fechamento, sem imposto (a receita ainda não é conhecida).</summary>
@@ -39,6 +60,7 @@ namespace Game.Core.Systems
             var total = new Money(config.OfficeTiers[ClampTier(config, state.OfficeTier)].MonthlyRentCents
                 + InfrastructureSystem.Level(config, state).MonthlyCostCents);
             foreach (var e in state.Employees) total += MonthlyCost(config, e);
+            if (state.LoanInstallmentsLeft > 0) total += new Money(NextInstallmentCents(config, state));
             return total;
         }
 
@@ -47,6 +69,31 @@ namespace Game.Core.Systems
         private int ClampTier(int tier) => ClampTier(_config, tier);
 
         private static int ClampTier(SimulationConfig config, int tier) => Math.Max(0, Math.Min(config.OfficeTiers.Count - 1, tier));
+
+        /// <summary>Próxima parcela: a fixa, ou o saldo com juros na última (absorve o arredondamento).</summary>
+        private static long NextInstallmentCents(SimulationConfig config, GameState state)
+        {
+            if (state.LoanInstallmentsLeft <= 0) return 0;
+            if (state.LoanInstallmentsLeft == 1) return state.LoanBalanceCents + RoundCents(state.LoanBalanceCents * config.LoanMonthlyInterestRate);
+            return state.LoanInstallmentCents;
+        }
+
+        /// <summary>Amortiza uma parcela: juros sobre o saldo, o resto abate o principal.</summary>
+        private long PayInstallment(GameTime now)
+        {
+            if (_state.LoanInstallmentsLeft <= 0) return 0;
+            long payment = NextInstallmentCents(_config, _state);
+            long interest = RoundCents(_state.LoanBalanceCents * _config.LoanMonthlyInterestRate);
+            _state.LoanBalanceCents = Math.Max(0, _state.LoanBalanceCents - (payment - interest));
+            _state.LoanInstallmentsLeft--;
+            if (_state.LoanInstallmentsLeft == 0)
+            {
+                _state.LoanBalanceCents = 0;
+                _state.LoanInstallmentCents = 0;
+                _bus.Publish(new LoanPaidOff(now, early: false));
+            }
+            return payment;
+        }
 
         public void Tick(in TickContext context)
         {
@@ -63,6 +110,7 @@ namespace Game.Core.Systems
             var expenses = taxes + new Money(_config.OfficeTiers[ClampTier(_state.OfficeTier)].MonthlyRentCents)
                 + new Money(InfrastructureSystem.Level(_config, _state).MonthlyCostCents);
             foreach (var employee in _state.Employees) expenses += MonthlyCost(_config, employee);
+            expenses += new Money(PayInstallment(context.Now));
 
             var cash = new Money(_state.CashCents) + revenue - expenses;
             _state.CashCents = cash.Cents;

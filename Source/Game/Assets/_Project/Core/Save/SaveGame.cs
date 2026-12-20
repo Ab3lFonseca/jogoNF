@@ -16,8 +16,9 @@ namespace Game.Core.Save
         /// Notas Técnicas, agenda do fisco e contador de churn. v3 = escritório, candidatos, data de contratação,
         /// cliente de origem e data de conclusão das tarefas (chamados de suporte e poda).
         /// v4 = infraestrutura, campanha de marketing, último treinamento e módulos contratados por cliente.
+        /// v5 = foco do fundador, limite de vendas e lista de espera, estágio, freelancer e empréstimo.
         /// </summary>
-        public const int CurrentSchemaVersion = 4;
+        public const int CurrentSchemaVersion = 5;
 
         public int SchemaVersion = CurrentSchemaVersion;
         /// <summary>Versão do jogo que gravou o arquivo (diagnóstico; não usada para compatibilidade).</summary>

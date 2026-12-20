@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Game.Core.Config;
 using Game.Core.Events;
 using Game.Core.Kernel;
@@ -31,7 +31,30 @@ namespace Game.Core.Systems
             if (!context.Now.IsStartOfDay) return;
             long now = context.Now.TotalMinutes;
             _state.Candidates.RemoveAll(c => c.ExpiresAtMinutes <= now);
+            EndInternContracts(context.Now);
+            if (context.Now.IsStartOfMonth) GrowInterns();
             if (context.Now.DayOfWeek == DayOfWeek.Monday) Refresh(_state, _config, _rng, context.Now, _bus);
+        }
+
+        /// <summary>Contrato de estágio vencido: a pessoa sai (sem rescisão) e devolve a tarefa ao backlog.</summary>
+        private void EndInternContracts(GameTime now)
+        {
+            for (int i = _state.Employees.Count - 1; i >= 0; i--)
+            {
+                var e = _state.Employees[i];
+                if (!e.IsIntern || e.ContractEndsAtMinutes == 0 || e.ContractEndsAtMinutes > now.TotalMinutes) continue;
+                Staff.ReleaseTasks(_state, e.Id);
+                _state.Employees.RemoveAt(i);
+                _bus.Publish(new InternContractEnded(now, e.Id, e.Name));
+            }
+        }
+
+        /// <summary>Estagiário aprende com o tempo: ganha habilidade todo mês, até um teto.</summary>
+        private void GrowInterns()
+        {
+            foreach (var e in _state.Employees)
+                if (e.IsIntern && e.Skill < _config.InternMaxSkillFromGrowth)
+                    e.Skill = Math.Min(_config.InternMaxSkillFromGrowth, e.Skill + _config.InternSkillGainPerMonth);
         }
 
         /// <summary>Gera a leva da semana (substitui a anterior). Também usado na criação da campanha.</summary>
@@ -50,6 +73,20 @@ namespace Game.Core.Systems
                     ExpiresAtMinutes = now.TotalMinutes + (long)config.CandidateLifetimeDays * GameTime.MinutesPerDay,
                 });
             }
+            for (int i = 0; i < config.InternsPerPool; i++)
+            {
+                const long step = 50_00;
+                long stipend = rng.NextInt((int)(config.InternMinStipendCents / step), (int)(config.InternMaxStipendCents / step) + 1) * step;
+                state.Candidates.Add(new CandidateState
+                {
+                    Id = state.AllocateId(),
+                    Name = PersonNameGenerator.Generate(rng),
+                    Skill = rng.NextInt(config.InternMinSkill, config.InternMaxSkill + 1),
+                    MonthlySalaryCents = stipend,
+                    ExpiresAtMinutes = now.TotalMinutes + (long)config.CandidateLifetimeDays * GameTime.MinutesPerDay,
+                    IsIntern = true,
+                });
+            }
             bus?.Publish(new CandidatesRefreshed(now, state.Candidates.Count));
         }
 
@@ -61,6 +98,23 @@ namespace Game.Core.Systems
             const long step = 50_00;
             long cents = (long)Math.Round(market * jitter / step, MidpointRounding.AwayFromZero) * step;
             return Math.Max(step, cents);
+        }
+    }
+
+    /// <summary>Operações de equipe compartilhadas entre comandos e sistemas.</summary>
+    public static class Staff
+    {
+        /// <summary>Devolve ao backlog as tarefas da pessoa (o progresso fica na tarefa).</summary>
+        public static void ReleaseTasks(GameState state, int employeeId)
+        {
+            foreach (var task in state.Tasks)
+            {
+                if (task.AssigneeId != employeeId) continue;
+                task.AssigneeId = 0;
+                if (task.Status == TaskStatus.InProgress) task.Status = TaskStatus.Open;
+            }
+            var employee = state.Employees.Find(e => e.Id == employeeId);
+            if (employee != null) employee.CurrentTaskId = 0;
         }
     }
 

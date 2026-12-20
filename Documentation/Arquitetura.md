@@ -96,11 +96,12 @@ ainda não existe: o avatar só reflete o estado do núcleo.
 
 - Arquivo JSON (System.Text.Json se estiver disponível no runtime da Unity; senão, `Newtonsoft.Json` via pacote oficial `com.unity.nuget.newtonsoft-json`) com `schemaVersion`.
 - Migrações encadeadas `v1 → v2 → …`, testadas com saves de fixture. Ficam em
-  `Infrastructure/Save/SaveMigrations.cs` e são registradas por padrão no `JsonSaveSerializer`. Esquema atual: **v4**
+  `Infrastructure/Save/SaveMigrations.cs` e são registradas por padrão no `JsonSaveSerializer`. Esquema atual: **v5**
   (v1→v2 acrescenta satisfação de clientes, prioridade e origem das tarefas, Notas Técnicas, agenda do fisco e
   contador de churn; v2→v3 acrescenta nível de escritório, candidatos, data de contratação, cliente do chamado e
   data de conclusão das tarefas; v3→v4 acrescenta nível de infraestrutura, campanha de marketing, último
-  treinamento e módulos contratados por cliente). Uma migração publicada nunca é alterada: cria-se a próxima.
+  treinamento e módulos contratados por cliente; v4→v5 acrescenta foco do fundador, limite de vendas e fila de
+  espera, empréstimo, estagiário com fim de contrato e prazo de entrega da tarefa terceirizada). Uma migração publicada nunca é alterada: cria-se a próxima.
 - Slot único `slot1`, com salvamento automático a cada fechamento de mês e ao fechar o jogo. O teste automatizado
   da interface usa o slot `playtest`.
 - Escrita atômica: grava `arquivo.tmp`, valida e renomeia. Mantém um `.bak` do save anterior.

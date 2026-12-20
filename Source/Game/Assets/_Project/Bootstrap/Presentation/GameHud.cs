@@ -39,6 +39,8 @@ namespace Game.Bootstrap.Presentation
         private const float ToastLifetime = 6f;
         private const int MaxToasts = 5;
         private const int MaxRows = 60;
+        /// <summary>Primeiro valor ao ligar o limite de vendas com "+".</summary>
+        private const int SignupLimitStart = 5;
 
         private readonly GameController _ctl;
         private readonly VisualElement _root;
@@ -51,6 +53,7 @@ namespace Game.Bootstrap.Presentation
         private readonly Label _clients;
         private readonly Label _satisfaction;
         private readonly Label _staff;
+        private readonly Label _load;
         private readonly Button[] _speedButtons = new Button[4];
         private readonly VisualElement _alertBar;
         private readonly Label _alertText;
@@ -108,6 +111,7 @@ namespace Game.Bootstrap.Presentation
             _clients = Stat(top, "Clientes");
             _satisfaction = Stat(top, "Satisfação");
             _staff = Stat(top, "Equipe");
+            _load = Stat(top, "Carga");
             var spacer = E("spacer");
             spacer.pickingMode = PickingMode.Ignore;
             top.Add(spacer);
@@ -284,6 +288,10 @@ namespace Game.Bootstrap.Presentation
             _clients.text = s.Clients.Count.ToString();
             _satisfaction.text = s.Clients.Count > 0 ? $"{AverageSatisfaction(s):0}" : "-";
             _staff.text = $"{s.Employees.Count}/{sim.OfficeCapacity}";
+            var (loadText, loadClass) = LoadText(sim);
+            _load.text = loadText;
+            _load.EnableInClassList("warn", loadClass == "warn");
+            _load.EnableInClassList("bad", loadClass == "bad");
             for (int i = 0; i < _speedButtons.Length; i++) _speedButtons[i].EnableInClassList("selected", _ctl.SpeedIndex == i);
         }
 
@@ -363,14 +371,26 @@ namespace Game.Bootstrap.Presentation
             switch (_openPanel)
             {
                 case HudPanel.Backlog:
-                    foreach (var t in OpenTasks(s).Take(MaxRows)) sb.Append(t.Id).Append(':').Append(t.Priority).Append(':').Append(t.AssigneeId).Append(',');
-                    sb.Append('#').Append(OpenTasks(s).Count());
+                    foreach (var t in OpenTasks(s).Take(MaxRows))
+                        sb.Append(t.Id).Append(':').Append(t.Priority).Append(':').Append(t.AssigneeId).Append(':')
+                          .Append(t.OutsourcedUntilMinutes != 0 ? 'f' : CanOutsource(sim, t) ? 'y' : 'n').Append(',');
+                    sb.Append('#').Append(OpenTasks(s).Count()).Append('|').Append(sim.OutsourcedCount);
                     break;
                 case HudPanel.Team:
+                    sb.Append(s.FounderFocus).Append('|');
                     foreach (var e in s.Employees) sb.Append(e.Id).Append(':').Append(e.CurrentTaskId).Append(',');
                     sb.Append('|');
                     foreach (var c in s.Candidates) sb.Append(c.Id).Append(CanAfford(sim, sim.Config.RecruitmentCostCents) ? 'y' : 'n').Append(',');
                     sb.Append('|').Append(_pendingFireId).Append('|').Append(sim.OfficeCapacity);
+                    break;
+                case HudPanel.Clients:
+                    // Os números vivem em atualizadores; a lista dos menos satisfeitos muda devagar: reconstrói a cada 3 s.
+                    sb.Append(s.MonthlySignupLimit).Append('|').Append(s.Product.IsMarketReady).Append('|').Append((int)Time.unscaledTime / 3);
+                    break;
+                case HudPanel.Finance:
+                    sb.Append(s.LoanInstallmentsLeft).Append('|').Append(_ctl.MonthHistory.Count).Append('|')
+                      .Append(FinanceSystem.LoanLimitCents(sim.Config, s) / 100_000).Append('|').Append(CanAfford(sim, s.LoanBalanceCents)).Append('|')
+                      .Append(s.Employees.Count).Append('|').Append(s.OfficeTier).Append('|').Append(s.InfraLevel);
                     break;
                 case HudPanel.Office:
                     sb.Append(s.OfficeTier).Append('|').Append(NextTier(sim) is OfficeTierDefinition next && s.CashCents >= next.UpgradeCostCents);
@@ -402,7 +422,13 @@ namespace Game.Bootstrap.Presentation
         {
             var s = sim.State;
             _panelTitle.text = "Backlog";
-            _panelSubtitle.text = "A equipe pega sempre a tarefa de maior prioridade. Use - e + para reordenar. Fiscal (Notas Técnicas) tem prazo legal; suporte tem SLA de " + sim.Config.SupportSlaDays + " dias.";
+            _panelSubtitle.text = "A equipe pega sempre a tarefa de maior prioridade. Use - e + para reordenar. Fiscal (Notas Técnicas) tem prazo legal; suporte tem SLA de " + sim.Config.SupportSlaDays + $" dias. Apertou? Pague um freelancer (até {sim.Config.FreelanceMaxConcurrent} ao mesmo tempo, pagamento adiantado).";
+            KvLive("Fila atual", () =>
+            {
+                double weeks = Workload.BacklogWeeks(sim.Config, s, sim.Now);
+                if (double.IsInfinity(weeks)) return ("ninguém programando", "bad");
+                return ($"{weeks:0.0} semana(s) de trabalho da equipe", weeks > 2 ? "bad" : weeks > 1 ? "warn" : null);
+            });
             var legend = E("legend");
             foreach (TaskKind k in new[] { TaskKind.Regulatory, TaskKind.Bug, TaskKind.Support, TaskKind.Feature })
             {
@@ -430,12 +456,29 @@ namespace Game.Bootstrap.Presentation
                 row.Add(B("-", () => _ctl.Run(() => sim.Execute(new SetTaskPriorityCommand(task.Id, task.Priority - 1))), "btn", "small"));
                 row.Add(L("P" + task.Priority, "priority"));
                 row.Add(B("+", () => _ctl.Run(() => sim.Execute(new SetTaskPriorityCommand(task.Id, task.Priority + 1))), "btn", "small"));
+                if (task.OutsourcedUntilMinutes == 0 && !task.MakesProductMarketReady)
+                {
+                    var freela = B("Freela", () => _ctl.Run(() => sim.Execute(new OutsourceTaskCommand(task.Id))), "btn", "small");
+                    freela.SetEnabled(CanOutsource(sim, task));
+                    row.Add(freela);
+                }
                 _panelScroll.Add(row);
 
                 void Refresh()
                 {
                     double p = task.Progress / Math.Max(1e-9, task.EffortPoints);
                     SetBar(fill, p, "progress");
+                    if (task.OutsourcedUntilMinutes != 0)
+                    {
+                        detail.text = $"Com freelancer · entrega em {Texts.Date(new GameTime(task.OutsourcedUntilMinutes))}";
+                        return;
+                    }
+                    string quote = string.Empty;
+                    if (!task.MakesProductMarketReady)
+                    {
+                        var (cost, days) = Simulation.FreelanceQuote(sim.Config, task);
+                        quote = $" · freela {Texts.Money(cost, false)} em {days}d";
+                    }
                     string who = task.AssigneeId != 0 && names.TryGetValue(task.AssigneeId, out var n) ? n : "na fila";
                     string age = Texts.Days(s.NowMinutes - task.CreatedAtMinutes);
                     string sla = string.Empty;
@@ -444,7 +487,7 @@ namespace Game.Bootstrap.Presentation
                         long slaLeft = task.CreatedAtMinutes + sim.Config.SupportSlaDays * (long)GameTime.MinutesPerDay - s.NowMinutes;
                         sla = slaLeft < 0 ? " · SLA ESTOURADO" : $" · SLA em {Texts.Days(slaLeft)}";
                     }
-                    detail.text = $"{Texts.Percent(p)} · {who} · aberta há {age}{sla}";
+                    detail.text = $"{Texts.Percent(p)} · {who} · aberta há {age}{sla}{quote}";
                 }
                 Refresh();
                 _refreshers.Add(Refresh);
@@ -460,12 +503,26 @@ namespace Game.Bootstrap.Presentation
             bool full = s.Employees.Count >= sim.OfficeCapacity;
             _panelSubtitle.text = $"{s.Employees.Count} de {sim.OfficeCapacity} lugares ocupados. Custo de folha: salário + {Texts.Percent(cfg.PayrollChargesRate)} de encargos + {Texts.Money(cfg.EmployeeOverheadMonthlyCents, false)} de estrutura por pessoa. Novos contratados rendem {Texts.Percent(cfg.OnboardingStartProductivity)} no início e chegam a 100% em {cfg.OnboardingDays} dias.";
 
+            _panelScroll.Add(L("Foco do fundador", "section-title"));
+            var focusRow = E("row");
+            focusRow.style.borderBottomWidth = 0;
+            foreach (FounderFocus f in new[] { FounderFocus.Development, FounderFocus.Support, FounderFocus.Sales })
+            {
+                var focus = f;
+                var b = B(Texts.Focus(focus), () => _ctl.Run(() => sim.Execute(new SetFounderFocusCommand(focus))), "btn", "small");
+                b.EnableInClassList("selected", s.FounderFocus == focus);
+                focusRow.Add(b);
+            }
+            _panelScroll.Add(focusRow);
+            _panelScroll.Add(L($"{Texts.Focus(s.FounderFocus)}: {Texts.FocusHelp(s.FounderFocus)}.", "row-detail"));
+
+            _panelScroll.Add(L("Pessoas", "section-title"));
             foreach (var emp in s.Employees)
             {
                 var e = emp;
                 var row = E("row");
                 var main = E("row-main");
-                main.Add(L(e.Name + (e.IsFounder ? " (fundador)" : string.Empty), "row-title"));
+                main.Add(L(e.Name + (e.IsFounder ? " (fundador)" : e.IsIntern ? " (estagiário)" : string.Empty), "row-title"));
                 var detail = L(string.Empty, "row-detail");
                 main.Add(detail);
                 var bar = Bar(out var fill);
@@ -473,7 +530,7 @@ namespace Game.Bootstrap.Presentation
                 row.Add(main);
                 if (!e.IsFounder)
                 {
-                    long severance = (long)Math.Round(e.MonthlySalaryCents * cfg.SeveranceSalaries);
+                    long severance = e.IsIntern ? 0 : (long)Math.Round(e.MonthlySalaryCents * cfg.SeveranceSalaries);
                     if (_pendingFireId == e.Id)
                         row.Add(B($"Confirmar ({Texts.Money(severance, false)})", () => { _pendingFireId = 0; _ctl.Run(() => sim.Execute(new FireEmployeeCommand(e.Id))); }, "btn", "small", "danger"));
                     else
@@ -485,9 +542,11 @@ namespace Game.Bootstrap.Presentation
                 {
                     var task = e.CurrentTaskId != 0 ? FindTask(s, e.CurrentTaskId) : null;
                     double onboarding = WorkSystem.OnboardingFactor(cfg, e, sim.Now);
-                    string doing = task != null ? TaskTitle(s, task) : "sem tarefa";
+                    string doing = task != null ? TaskTitle(s, task)
+                        : e.IsFounder && s.FounderFocus == FounderFocus.Sales ? "vendendo" : "sem tarefa";
                     string ramp = onboarding < 0.999 ? $" · integração {Texts.Percent(onboarding)}" : string.Empty;
-                    detail.text = $"Habilidade {e.Skill} · {Texts.Money(FinanceSystem.MonthlyCost(cfg, e).Cents, false)}/mês{ramp} · {doing}";
+                    string contract = e.IsIntern ? $" · rende {Texts.Percent(cfg.InternWorkFactor)} · contrato até {Texts.Date(new GameTime(e.ContractEndsAtMinutes))}" : string.Empty;
+                    detail.text = $"Habilidade {e.Skill} · {Texts.Money(FinanceSystem.MonthlyCost(cfg, e).Cents, false)}/mês{ramp}{contract} · {doing}";
                     SetBar(fill, e.Energy / 100.0);
                 }
                 Refresh();
@@ -502,9 +561,12 @@ namespace Game.Bootstrap.Presentation
                 var c = cand;
                 var row = E("row");
                 var main = E("row-main");
-                main.Add(L(c.Name, "row-title"));
-                long total = (long)Math.Round(c.MonthlySalaryCents * (1 + cfg.PayrollChargesRate)) + cfg.EmployeeOverheadMonthlyCents;
-                main.Add(L($"Habilidade {c.Skill} · pede {Texts.Money(c.MonthlySalaryCents, false)} (custo total {Texts.Money(total, false)}/mês) · sai em {Texts.Days(Math.Max(0, c.ExpiresAtMinutes - s.NowMinutes))}", "row-detail"));
+                main.Add(L(c.Name + (c.IsIntern ? " (estágio)" : string.Empty), "row-title"));
+                long total = FinanceSystem.MonthlyCost(cfg, new EmployeeState { MonthlySalaryCents = c.MonthlySalaryCents, IsIntern = c.IsIntern }).Cents;
+                string terms = c.IsIntern
+                    ? $"bolsa {Texts.Money(c.MonthlySalaryCents, false)} (custo total {Texts.Money(total, false)}/mês, sem encargos nem rescisão) · rende {Texts.Percent(cfg.InternWorkFactor)} · contrato de {cfg.InternContractDays} dias"
+                    : $"pede {Texts.Money(c.MonthlySalaryCents, false)} (custo total {Texts.Money(total, false)}/mês)";
+                main.Add(L($"Habilidade {c.Skill} · {terms} · sai em {Texts.Days(Math.Max(0, c.ExpiresAtMinutes - s.NowMinutes))}", "row-detail"));
                 row.Add(main);
                 var hire = B($"Contratar ({Texts.Money(cfg.RecruitmentCostCents, false)})", () => _ctl.Run(() => sim.Execute(new HireCandidateCommand(c.Id))), "btn", "small", "primary");
                 hire.SetEnabled(!full && canPay);
@@ -548,11 +610,49 @@ namespace Game.Bootstrap.Presentation
             var s = sim.State;
             _panelTitle.text = "Clientes";
             _panelSubtitle.text = "Satisfação cai com chamados fora do SLA e com Notas Técnicas vencidas; abaixo de 30, o cliente pode cancelar no início do mês. Satisfação média alta traz indicação (reputação).";
-            Kv("Clientes ativos", s.Clients.Count.ToString());
-            Kv("Receita recorrente", Texts.Money(Mrr(s), false) + "/mês");
-            Kv("Satisfação média", s.Clients.Count > 0 ? $"{AverageSatisfaction(s):0}" : "-");
-            Kv("Cancelaram até hoje", s.ChurnedClientsTotal.ToString());
+            KvLive("Clientes ativos", () => (s.Clients.Count.ToString(), null));
+            KvLive("Receita recorrente", () => (Texts.Money(Mrr(s), false) + "/mês", null));
+            KvLive("Satisfação média", () => s.Clients.Count > 0 ? ($"{AverageSatisfaction(s):0}", AverageSatisfaction(s) < 50 ? "bad" : null) : ("-", null));
+            KvLive("Cancelaram até hoje", () => (s.ChurnedClientsTotal.ToString(), null));
             if (!s.Product.IsMarketReady) _panelScroll.Add(L("O emissor ainda não está no mercado: termine o MVP no Backlog para começar a vender.", "row-detail", "warn"));
+
+            var cfg = sim.Config;
+            _panelScroll.Add(L("Capacidade de atendimento", "section-title"));
+            _panelScroll.Add(L("Carga = trabalho que a carteira gera por semana (bugs, chamados, pedidos, Notas Técnicas) dividido pelo que a equipe entrega. Acima de 100%, o backlog cresce, o SLA estoura e a satisfação cai.", "row-detail"));
+            KvLive("Carga da equipe", () => LoadText(sim));
+            KvLive("A equipe atual aguenta até", () =>
+            {
+                int saturation = Workload.SaturationClients(cfg, s, sim.Now);
+                if (saturation < 0) return ("-", null);
+                return ($"{saturation} clientes", saturation <= s.Clients.Count ? "bad" : saturation * 0.8 <= s.Clients.Count ? "warn" : null);
+            });
+
+            _panelScroll.Add(L("Limite de vendas", "section-title"));
+            _panelScroll.Add(L($"Feche as vendas para não aceitar mais clientes do que a equipe aguenta. Quem chega além do limite vai para a fila de espera (até {cfg.WaitlistMax}) e entra no mês seguinte; metade da fila desiste a cada virada de mês e a cada {cfg.WaitlistGiveUpsPerReputationLoss} desistências a reputação cai 1 ponto.", "row-detail"));
+            int limit = s.MonthlySignupLimit;
+            var limitRow = E("row");
+            limitRow.style.borderBottomWidth = 0;
+            var limitMain = E("row-main");
+            limitMain.Add(L(limit == 0 ? "Sem limite" : $"Até {limit} cliente(s) novo(s) por mês", "row-title"));
+            var limitDetail = L(string.Empty, "row-detail");
+            limitMain.Add(limitDetail);
+            limitRow.Add(limitMain);
+            var minus = B("-", () => _ctl.Run(() => sim.Execute(new SetSignupLimitCommand(limit <= 1 ? 1 : limit - 1))), "btn", "small");
+            minus.SetEnabled(limit != 1);
+            limitRow.Add(minus);
+            limitRow.Add(B("+", () => _ctl.Run(() => sim.Execute(new SetSignupLimitCommand(limit == 0 ? SignupLimitStart : limit + 1))), "btn", "small"));
+            var unlimited = B("Sem limite", () => _ctl.Run(() => sim.Execute(new SetSignupLimitCommand(0))), "btn", "small");
+            unlimited.SetEnabled(limit != 0);
+            limitRow.Add(unlimited);
+            _panelScroll.Add(limitRow);
+            void RefreshLimit()
+            {
+                string month = s.MonthlySignupLimit == 0 ? $"{s.SignupsThisMonth} assinatura(s) neste mês" : $"{s.SignupsThisMonth} de {s.MonthlySignupLimit} vagas usadas neste mês";
+                limitDetail.text = $"{month} · fila de espera: {s.WaitlistCount}/{cfg.WaitlistMax}";
+                limitDetail.EnableInClassList("warn", s.WaitlistCount > 0);
+            }
+            RefreshLimit();
+            _refreshers.Add(RefreshLimit);
 
             var tickets = new Dictionary<int, int>();
             foreach (var t in s.Tasks)
@@ -751,24 +851,57 @@ namespace Game.Bootstrap.Presentation
             var cfg = sim.Config;
             _panelTitle.text = "Finanças";
             _panelSubtitle.text = $"Fechamento no 1º dia de cada mês. Imposto simplificado: {Texts.Percent(cfg.RevenueTaxRate)} sobre a receita (Simples Nacional, Anexo III, 1ª faixa). Três meses seguidos no vermelho com caixa negativo levam à falência.";
-            long mrr = Mrr(s);
-            long taxes = (long)Math.Round(mrr * cfg.RevenueTaxRate);
             var tier = cfg.OfficeTiers[Mathf.Clamp(s.OfficeTier, 0, cfg.OfficeTiers.Count - 1)];
             long payroll = 0;
             foreach (var e in s.Employees) payroll += FinanceSystem.MonthlyCost(cfg, e).Cents;
-            long costs = FinanceSystem.ProjectedMonthlyCosts(cfg, s).Cents;
-            long result = mrr - costs;
 
             _panelScroll.Add(L("Projeção do mês", "section-title"));
-            Kv("Caixa", Texts.Money(s.CashCents), s.CashCents < 0 ? "bad" : null);
-            Kv("Receita recorrente", Texts.Money(mrr));
-            Kv("Impostos estimados", "-" + Texts.Money(taxes));
+            KvLive("Caixa", () => (Texts.Money(s.CashCents), s.CashCents < 0 ? "bad" : null));
+            KvLive("Receita recorrente", () => (Texts.Money(Mrr(s)), null));
+            KvLive("Impostos estimados", () => ("-" + Texts.Money((long)Math.Round(Mrr(s) * cfg.RevenueTaxRate)), null));
             Kv("Aluguel", "-" + Texts.Money(tier.MonthlyRentCents));
             Kv("Infraestrutura", "-" + Texts.Money(InfrastructureSystem.Level(cfg, s).MonthlyCostCents));
             Kv("Folha (salários, encargos, estrutura)", "-" + Texts.Money(payroll));
-            Kv("Resultado projetado", Texts.Money(result), result < 0 ? "bad" : "good");
-            if (result < 0 && s.CashCents > 0)
-                Kv("Fôlego de caixa", $"{s.CashCents / Math.Max(1, -result)} mês(es)", "warn");
+            if (s.LoanInstallmentsLeft > 0) Kv("Parcela do empréstimo", "-" + Texts.Money(s.LoanInstallmentCents));
+            KvLive("Resultado projetado", () =>
+            {
+                long r = Mrr(s) - FinanceSystem.ProjectedMonthlyCosts(cfg, s).Cents;
+                return (Texts.Money(r), r < 0 ? "bad" : "good");
+            });
+            KvLive("Fôlego de caixa", () =>
+            {
+                long r = Mrr(s) - FinanceSystem.ProjectedMonthlyCosts(cfg, s).Cents;
+                if (r >= 0) return ("o mês se paga", "good");
+                return s.CashCents > 0 ? ($"{s.CashCents / Math.Max(1, -r)} mês(es)", "warn") : ("sem caixa", "bad");
+            });
+
+            _panelScroll.Add(L("Empréstimo (capital de giro)", "section-title"));
+            if (s.LoanInstallmentsLeft > 0)
+            {
+                Kv("Saldo devedor", Texts.Money(s.LoanBalanceCents));
+                Kv("Parcelas restantes", $"{s.LoanInstallmentsLeft}× de {Texts.Money(s.LoanInstallmentCents, false)}");
+                var payoff = B($"Quitar agora ({Texts.Money(s.LoanBalanceCents, false)})", () => _ctl.Run(() => sim.Execute(new PayOffLoanCommand())), "btn", "menu-btn");
+                payoff.SetEnabled(CanAfford(sim, s.LoanBalanceCents));
+                _panelScroll.Add(payoff);
+            }
+            else
+            {
+                long limit = FinanceSystem.LoanLimitCents(cfg, s);
+                _panelScroll.Add(L($"Juros de {Texts.Percent(cfg.LoanMonthlyInterestRate)} ao mês, {cfg.LoanInstallments} parcelas fixas (Price) descontadas no fechamento. O limite cresce com a receita recorrente: {Texts.Money(cfg.LoanBaseLimitCents, false)} + {cfg.LoanLimitPerMonthlyRevenue:0}× a receita do mês, até {Texts.Money(cfg.LoanMaxLimitCents, false)}.", "row-detail"));
+                Kv("Limite disponível", Texts.Money(limit, false));
+                foreach (long amount in LoanOptions(cfg, limit))
+                {
+                    long a = amount;
+                    var row = E("row");
+                    var main = E("row-main");
+                    main.Add(L(Texts.Money(a, false), "row-title"));
+                    long installment = FinanceSystem.LoanInstallmentCents(cfg, a);
+                    main.Add(L($"{cfg.LoanInstallments}× de {Texts.Money(installment, false)} · total {Texts.Money(installment * cfg.LoanInstallments, false)}", "row-detail"));
+                    row.Add(main);
+                    row.Add(B("Pegar", () => _ctl.Run(() => sim.Execute(new TakeLoanCommand(a))), "btn", "small", "primary"));
+                    _panelScroll.Add(row);
+                }
+            }
 
             _panelScroll.Add(L("Fechamentos desta sessão", "section-title"));
             if (_ctl.MonthHistory.Count == 0) _panelScroll.Add(L("Nenhum mês fechado desde que o jogo foi aberto.", "row-detail"));
@@ -896,6 +1029,32 @@ namespace Game.Bootstrap.Presentation
 
         private static bool CanAfford(Simulation sim, long cents) => sim.State.CashCents >= cents;
 
+        private static bool CanOutsource(Simulation sim, TaskState task) =>
+            task.OutsourcedUntilMinutes == 0 && !task.MakesProductMarketReady && task.Status != TaskStatus.Done
+            && sim.OutsourcedCount < sim.Config.FreelanceMaxConcurrent
+            && CanAfford(sim, Simulation.FreelanceQuote(sim.Config, task).costCents);
+
+        /// <summary>Valores oferecidos: um quarto, metade e o limite inteiro, em milhares, sem repetir e acima do mínimo.</summary>
+        private static IEnumerable<long> LoanOptions(SimulationConfig cfg, long limit)
+        {
+            var seen = new HashSet<long>();
+            foreach (long raw in new[] { limit / 4, limit / 2, limit })
+            {
+                long amount = raw / 100_000 * 100_000;
+                if (amount >= cfg.LoanMinAmountCents && seen.Add(amount)) yield return amount;
+            }
+        }
+
+        /// <summary>Texto e cor da carga da equipe (demanda semanal ÷ capacidade).</summary>
+        private static (string text, string cls) LoadText(Simulation sim)
+        {
+            var s = sim.State;
+            if (!s.Product.IsMarketReady) return ("-", null);
+            double load = Workload.Load(sim.Config, s, sim.Now);
+            if (double.IsInfinity(load)) return ("sem dev", "bad");
+            return (Texts.Percent(load), load >= 1.0 ? "bad" : load >= 0.8 ? "warn" : "good");
+        }
+
         // ---------- utilitários de UI ----------
 
         private void AddNav(VisualElement nav, HudPanel panel, string text)
@@ -915,7 +1074,7 @@ namespace Game.Bootstrap.Presentation
             return value;
         }
 
-        private void Kv(string key, string value, string valueClass = null)
+        private Label Kv(string key, string value, string valueClass = null)
         {
             var row = E("kv");
             var k = L(key, "kv-key");
@@ -926,6 +1085,23 @@ namespace Game.Bootstrap.Presentation
             if (valueClass != null) v.AddToClassList(valueClass);
             row.Add(v);
             _panelScroll.Add(row);
+            return v;
+        }
+
+        /// <summary>Atualizador de um valor chave-valor: texto e cor (warn/bad/good) recalculados a cada tique.</summary>
+        private void KvLive(string key, Func<(string text, string cls)> value)
+        {
+            var label = Kv(key, string.Empty);
+            void Refresh()
+            {
+                var (text, cls) = value();
+                label.text = text;
+                label.EnableInClassList("good", cls == "good");
+                label.EnableInClassList("warn", cls == "warn");
+                label.EnableInClassList("bad", cls == "bad");
+            }
+            Refresh();
+            _refreshers.Add(Refresh);
         }
 
         private static Label Chip(TaskKind kind)

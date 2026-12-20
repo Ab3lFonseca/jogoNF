@@ -30,6 +30,7 @@ namespace Game.Core.Systems
         {
             if (!context.Now.IsStartOfDay) return;
             ExpireMarketing(context.Now);
+            if (context.Now.IsStartOfMonth) CloseWaitlistMonth(context.Now);
             if (!_state.Product.IsMarketReady) return;
 
             double expected = ExpectedLeadsPerDay(_config, _state, context.Now);
@@ -37,16 +38,45 @@ namespace Game.Core.Systems
             if (_rng.Chance(expected - leads)) leads++;
             leads = Math.Min(leads, _config.MaxLeadsPerDay);
             AdoptAddOns();
-            for (int i = 0; i < leads; i++) SignClient(context.Now);
+
+            // Quem já esperava entra primeiro quando abre vaga.
+            while (_state.WaitlistCount > 0 && HasRoomThisMonth(_state))
+            {
+                _state.WaitlistCount--;
+                SignClient(context.Now);
+            }
+            for (int i = 0; i < leads; i++)
+            {
+                if (HasRoomThisMonth(_state)) SignClient(context.Now);
+                else if (_state.WaitlistCount < _config.WaitlistMax) _state.WaitlistCount++;
+                else _state.WaitlistLostAccumulator++; // lista cheia: o interessado vai embora
+            }
         }
 
-        /// <summary>Clientes novos esperados por dia: base + reputação + linhas lançadas + campanha ativa.</summary>
+        public static bool HasRoomThisMonth(GameState state) =>
+            state.MonthlySignupLimit <= 0 || state.SignupsThisMonth < state.MonthlySignupLimit;
+
+        /// <summary>Virada do mês: zera o contador de vendas, parte da fila desiste e as desistências custam reputação.</summary>
+        private void CloseWaitlistMonth(GameTime now)
+        {
+            _state.SignupsThisMonth = 0;
+            int gaveUp = (int)Math.Floor(_state.WaitlistCount * _config.WaitlistMonthlyGiveUpFraction);
+            _state.WaitlistCount -= gaveUp;
+            _state.WaitlistLostAccumulator += gaveUp;
+            int lost = _state.WaitlistLostAccumulator / _config.WaitlistGiveUpsPerReputationLoss;
+            _state.WaitlistLostAccumulator %= _config.WaitlistGiveUpsPerReputationLoss;
+            if (lost > 0) _state.Reputation = Math.Max(0, _state.Reputation - lost);
+            if (gaveUp > 0 || lost > 0) _bus.Publish(new WaitlistGaveUp(now, gaveUp, lost));
+        }
+
+        /// <summary>Clientes novos esperados por dia: base + reputação + linhas lançadas + campanha ativa + fundador vendendo.</summary>
         public static double ExpectedLeadsPerDay(SimulationConfig config, GameState state, GameTime now)
         {
             double expected = config.BaseDailyLeadChance + state.Reputation * config.LeadChancePerReputation
                 + ProductLines.LeadBonus(config, state);
             var campaign = ActiveCampaign(config, state, now);
             if (campaign != null) expected += campaign.ExtraLeadsPerDay;
+            if (state.FounderFocus == FounderFocus.Sales) expected += config.FounderSalesLeadsPerDay;
             return expected;
         }
 
@@ -83,7 +113,6 @@ namespace Game.Core.Systems
 
         private void SignClient(GameTime now)
         {
-
             // Mensalidade em reais inteiros, dentro da faixa configurada.
             long minReais = _config.MinClientMonthlyFeeCents / 100;
             long maxReais = _config.MaxClientMonthlyFeeCents / 100;
@@ -100,6 +129,7 @@ namespace Game.Core.Systems
                 if (ProductLines.IsLaunched(_state, line.Id) && _rng.Chance(_config.AddOnChanceAtSigning))
                     ProductLines.Adopt(client, line);
             _state.Clients.Add(client);
+            _state.SignupsThisMonth++;
             _bus.Publish(new ClientSigned(now, client.Id, new Money(client.MonthlyFeeCents)));
         }
     }

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Game.Core;
+using Game.Core.State;
 using Game.Core.Systems;
 using UnityEngine;
 
@@ -55,7 +56,8 @@ namespace Game.Bootstrap.Presentation
             Check(sim.State.Candidates.Count > 0, "candidatos disponíveis");
             if (sim.State.Candidates.Count > 0)
             {
-                int id = sim.State.Candidates[0].Id;
+                var first = sim.State.Candidates.Find(c => !c.IsIntern) ?? sim.State.Candidates[0];
+                int id = first.Id;
                 Check(_ctl.Run(() => sim.Execute(new HireCandidateCommand(id))), "contratação pela HUD");
             }
             Check(sim.State.Employees.Count == 2, "equipe com 2 pessoas");
@@ -109,6 +111,28 @@ namespace Game.Bootstrap.Presentation
             yield return Shot("11-painel-investimentos");
             _ctl.Hud.Open(HudPanel.None);
 
+            // Alavancas do começo de jogo (save v5).
+            Check(_ctl.Run(() => sim.Execute(new SetFounderFocusCommand(FounderFocus.Support))) && sim.State.FounderFocus == FounderFocus.Support, "foco do fundador em suporte");
+            Check(_ctl.Run(() => sim.Execute(new SetSignupLimitCommand(5))) && sim.State.MonthlySignupLimit == 5, "limite de vendas");
+            var intern = sim.State.Candidates.Find(c => c.IsIntern);
+            Check(intern != null, "candidato a estágio disponível");
+            if (intern != null)
+                Check(_ctl.Run(() => sim.Execute(new HireCandidateCommand(intern.Id))) && sim.State.Employees.Exists(e => e.IsIntern), "contratação de estagiário");
+            var toOutsource = sim.State.Tasks.Find(t => t.Status != TaskStatus.Done && !t.MakesProductMarketReady && t.OutsourcedUntilMinutes == 0)
+                              ?? Backlog.Add(sim.State, sim.Events, sim.Now, BacklogGenerationSystem.BugId, TaskKind.Bug, 300);
+            int outsourcedId = toOutsource.Id;
+            Check(_ctl.Run(() => sim.Execute(new OutsourceTaskCommand(outsourcedId))) && toOutsource.OutsourcedUntilMinutes > 0, "tarefa terceirizada para freelancer");
+            long loan = FinanceSystem.LoanLimitCents(sim.Config, sim.State) / 2 / 100_000 * 100_000;
+            Check(_ctl.Run(() => sim.Execute(new TakeLoanCommand(loan))) && sim.State.LoanInstallmentsLeft == sim.Config.LoanInstallments, "empréstimo");
+            var leverPanels = new[] { HudPanel.Team, HudPanel.Clients, HudPanel.Backlog, HudPanel.Finance };
+            for (int i = 0; i < leverPanels.Length; i++)
+            {
+                _ctl.Hud.Open(leverPanels[i]);
+                yield return Wait(0.6f);
+                yield return Shot($"{12 + i}-alavancas-{leverPanels[i].ToString().ToLowerInvariant()}");
+            }
+            _ctl.Hud.Open(HudPanel.None);
+
             long savedAt = sim.State.NowMinutes;
             _ctl.SetSpeed(0);
             _ctl.SaveGame();
@@ -120,6 +144,11 @@ namespace Game.Bootstrap.Presentation
             Check(_ctl.Simulation != null && _ctl.Simulation.State.OfficeTier == 1, "save preserva o escritório");
             Check(_ctl.Simulation != null && _ctl.Simulation.State.InfraLevel == 1 && _ctl.Simulation.State.MarketingCampaignId == "mkt.digital",
                 "save preserva infraestrutura e campanha");
+            var loaded = _ctl.Simulation?.State;
+            Check(loaded != null && loaded.FounderFocus == FounderFocus.Support && loaded.MonthlySignupLimit == 5
+                  && loaded.LoanInstallmentsLeft > 0 && loaded.Employees.Exists(e => e.IsIntern)
+                  && loaded.Tasks.Exists(t => t.Id == outsourcedId && t.OutsourcedUntilMinutes > 0),
+                "save preserva foco, limite, estagiário, freela e empréstimo");
             yield return Wait(1f);
 
             _ctl.TogglePauseMenu();

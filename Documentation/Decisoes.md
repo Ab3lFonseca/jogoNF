@@ -44,9 +44,13 @@
   - A adoção de módulos começou em 0,3%/dia com 35% na assinatura e saía em 2,7 módulos por cliente, forte demais. Ficou em 0,12%/dia e 25%.
   - **Pendência:** o caixa ainda acumula no 3º ano (R$ 350–720 mil). Faltam destinos recorrentes de fim de jogo: benefícios e salários, concorrentes, eventos.
   - **Não resolvido:** a crise do 1º ano, quando o fundador sozinho afoga com cerca de 40–60 clientes. O gestor não contrata porque exige 3 meses de reserva, e um jogador humano provavelmente contrataria antes.
+- 2026-12-20: Fase A do plano do 1º ano (save v5): medidor de carga, foco do fundador, limite de vendas com fila de espera, estagiário, freelancer e empréstimo. O harness ganhou um gestor que usa as alavancas, e o critério do plano virou teste: com elas, a pior satisfação média do 1º ano fica em 64–72 nos 5 seeds; o mesmo gestor sem elas cai para 5–10, com 79–102 cancelamentos. O que mais pesou foi contratar quando a receita já paga a folha nova (1 mês de reserva em vez de 3), financiado por empréstimo quando a carga passa de 80%. O gestor nunca precisou do freelancer. A pendência "crise do 1º ano" do item acima fica resolvida no harness; falta confirmar jogando.
+- 2026-12-20: no primeiro play-test da Fase A, todo o texto da UI saiu corrompido (glifos gigantes e sobrepostos), já no menu, que não mudou. A segunda execução do mesmo executável saiu correta. Na execução ruim a janela abriu com 1600×887 em vez de 1600×900. Hipótese não confirmada: atlas dinâmico de fontes do UI Toolkit invalidado no D3D12 durante o redimensionamento inicial. **Pendente:** reproduzir; se repetir, testar com `-force-d3d11` e com atlas estático.
 - 2026-12-20: a captura do menu feita aos 1,5–3 s após abrir saiu escura. Era o fade da splash "Made with Unity", obrigatória na licença Personal, e não um defeito.
 
 ## Pendentes
+- Texto da UI corrompido de forma intermitente no executável (visto 1 vez em 2 execuções; ver 2026-12-20).
+- Fases B–E do `Plano-Inicio-e-Investimentos.md` e as 4 decisões em aberto da seção 6.
 - Modelo comercial (sugestão: premium na Steam).
 - Destinos recorrentes para o caixa no fim de jogo: benefícios e salários, concorrentes, eventos. Linhas de produto, marketing, treinamento e infraestrutura já existem.
 - Crise do 1º ano com o fundador sozinho (ver achado acima).

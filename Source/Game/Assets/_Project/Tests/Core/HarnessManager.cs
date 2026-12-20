@@ -1,4 +1,5 @@
-using System.Linq;
+﻿using System.Linq;
+using Game.Core.Kernel;
 using Game.Core.State;
 using Game.Core.Systems;
 
@@ -29,7 +30,68 @@ namespace Game.Core.Tests
         public int Trainings { get; private set; }
         public int InfraUpgrades { get; private set; }
 
-        public HarnessManager(bool invests = true) => Invests = invests;
+        /// <summary>Usa as alavancas do começo (foco do fundador, limite de vendas, estágio, freelancer, empréstimo).</summary>
+        public bool UsesLevers { get; }
+        public int Loans { get; private set; }
+        public int Outsourced { get; private set; }
+        public int InternsHired { get; private set; }
+
+        /// <summary>Carga acima da qual o gestor fecha as vendas do mês e abaixo da qual reabre.</summary>
+        private const double CapLoad = 1.0;
+        private const double UncapLoad = 0.85;
+        /// <summary>Carga a partir da qual vale contratar, antes de afogar.</summary>
+        private const double HireLoad = 0.8;
+        private const int CappedSignupsPerMonth = 3;
+        /// <summary>Dias antes da vigência em que uma NT atrasada vai para freelancer.</summary>
+        private const int NoteRescueDays = 12;
+
+        public HarnessManager(bool invests = true, bool usesLevers = true)
+        {
+            Invests = invests;
+            UsesLevers = usesLevers;
+        }
+
+        /// <summary>
+        /// Gestor competente no começo de jogo: mantém o fundador no suporte quando os chamados acumulam,
+        /// fecha as vendas quando a carga passa de 100%, terceiriza NT que não vai sair no prazo e
+        /// pega empréstimo para contratar antes de afogar.
+        /// </summary>
+        private void UseEarlyLevers(Simulation sim)
+        {
+            var s = sim.State;
+            var config = sim.Config;
+            if (!s.Product.IsMarketReady) return;
+            double load = Workload.Load(config, s, sim.Now);
+
+            int openTickets = s.Tasks.Count(t => t.Kind == TaskKind.Support && t.Status != TaskStatus.Done);
+            var focus = openTickets >= 3 && s.Employees.Count <= 2 ? FounderFocus.Support : FounderFocus.Development;
+            sim.Execute(new SetFounderFocusCommand(focus));
+
+            if (load > CapLoad && s.MonthlySignupLimit == 0) sim.Execute(new SetSignupLimitCommand(CappedSignupsPerMonth));
+            else if (load < UncapLoad && s.MonthlySignupLimit != 0) sim.Execute(new SetSignupLimitCommand(0));
+
+            // NT em risco: o que falta não cabe na capacidade até a vigência.
+            double weekly = Workload.WeeklyCapacity(config, s, sim.Now);
+            foreach (var note in s.TechnicalNotes.Where(n => n.Status == TechnicalNoteStatus.Pending))
+            {
+                var task = Backlog.Find(s, note.TaskId);
+                if (task == null || task.Status == TaskStatus.Done || task.OutsourcedUntilMinutes != 0) continue;
+                double daysLeft = (note.EffectiveAtMinutes - s.NowMinutes) / (double)GameTime.MinutesPerDay;
+                double remaining = task.EffortPoints - task.Progress;
+                bool atRisk = daysLeft < NoteRescueDays || remaining > weekly * daysLeft / 7.0 * 0.5;
+                if (!atRisk) continue;
+                var (cost, _) = Simulation.FreelanceQuote(config, task);
+                if (s.CashCents - cost < FinanceSystem.ProjectedMonthlyCosts(config, s).Cents) continue;
+                if (sim.Execute(new OutsourceTaskCommand(task.Id)).Success) Outsourced++;
+            }
+
+            // Carga alta e sem caixa para contratar: capital de giro.
+            if (load > HireLoad && s.LoanInstallmentsLeft == 0 && s.Clients.Count > 0)
+            {
+                long limit = FinanceSystem.LoanLimitCents(config, s);
+                if (limit >= config.LoanMinAmountCents && sim.Execute(new TakeLoanCommand(limit)).Success) Loans++;
+            }
+        }
 
         public void Act(Simulation sim)
         {
@@ -47,6 +109,7 @@ namespace Game.Core.Tests
             // Infraestrutura é obrigatória para crescer: vem antes de qualquer outro gasto.
             if (Invests) TryUpgradeInfra(sim, monthly);
 
+            if (UsesLevers) UseEarlyLevers(sim);
             TryHire(sim, monthly);
 
             if (!Invests) return;
@@ -100,15 +163,22 @@ namespace Game.Core.Tests
         {
             var s = sim.State;
             var config = sim.Config;
-            double backlog = s.Tasks.Where(t => t.Status != TaskStatus.Done).Sum(t => t.EffortPoints - t.Progress);
-            // Pontos por semana: 9 h × 60 min × 5 dias × habilidade × ~0,75 de energia média.
-            double weeklyCapacity = s.Employees.Sum(e => 2_700 * 0.75 * e.Skill / 100.0);
-            if (backlog <= weeklyCapacity * 1.5) return;
+            double backlog = s.Tasks.Where(t => t.Status != TaskStatus.Done && t.OutsourcedUntilMinutes == 0).Sum(t => t.EffortPoints - t.Progress);
+            double weeklyCapacity = Workload.WeeklyCapacity(config, s, sim.Now);
+            bool overloaded = UsesLevers && Workload.Load(config, s, sim.Now) > HireLoad;
+            if (backlog <= weeklyCapacity * 1.5 && !overloaded) return;
 
-            var best = s.Candidates.OrderByDescending(c => c.Skill / (double)c.MonthlySalaryCents).FirstOrDefault();
+            // Melhor custo-benefício: pontos efetivos (estágio rende metade) por real de custo mensal.
+            var best = s.Candidates
+                .Where(c => UsesLevers || !c.IsIntern)
+                .OrderByDescending(c => c.Skill * (c.IsIntern ? config.InternWorkFactor : 1.0) / CandidateMonthlyCost(config, c))
+                .FirstOrDefault();
             if (best == null) return;
-            long costAfter = monthly + (long)(best.MonthlySalaryCents * (1 + config.PayrollChargesRate)) + config.EmployeeOverheadMonthlyCents;
-            if (s.CashCents < costAfter * RunwayMonthsToGrow + config.RecruitmentCostCents) return;
+            long costAfter = monthly + CandidateMonthlyCost(config, best);
+            // Se a receita já paga a folha com a contratação, basta 1 mês de reserva; senão, 3.
+            long netRevenue = (long)(s.Clients.Sum(c => c.MonthlyFeeCents) * (1 - config.RevenueTaxRate));
+            int runway = UsesLevers && netRevenue >= costAfter ? RunwayMonthsToCut : RunwayMonthsToGrow;
+            if (s.CashCents < costAfter * runway + config.RecruitmentCostCents) return;
 
             if (s.Employees.Count >= sim.OfficeCapacity)
             {
@@ -121,7 +191,14 @@ namespace Game.Core.Tests
                 else return;
             }
 
-            if (sim.Execute(new HireCandidateCommand(best.Id)).Success) Hires++;
+            if (sim.Execute(new HireCandidateCommand(best.Id)).Success)
+            {
+                Hires++;
+                if (best.IsIntern) InternsHired++;
+            }
         }
+
+        private static long CandidateMonthlyCost(Game.Core.Config.SimulationConfig config, CandidateState c) =>
+            FinanceSystem.MonthlyCost(config, new EmployeeState { MonthlySalaryCents = c.MonthlySalaryCents, IsIntern = c.IsIntern }).Cents;
     }
 }

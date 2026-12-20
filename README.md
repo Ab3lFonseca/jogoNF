@@ -9,6 +9,7 @@ fiscais eletrônicos brasileiros e a transforma numa grande empresa de tecnologi
 - contratação, demissão e mudança de escritório;
 - novas linhas de produto (NFC-e, NFS-e, CT-e, MDF-e, EFD, IBS/CBS) e investimentos em infraestrutura, marketing e treinamento;
 - clientes com satisfação, suporte com SLA e Notas Técnicas com prazo;
+- alavancas para o 1º ano: medidor de carga, foco do fundador, limite de vendas com fila de espera, estagiário, freelancer e empréstimo;
 - finanças com folha, aluguel e impostos;
 - salvamento.
 

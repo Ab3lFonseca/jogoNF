@@ -113,6 +113,11 @@ namespace Game.Infrastructure.Save
             if (s.Reputation < 0 || s.Reputation > 100) throw new SaveFormatException("Reputação fora de 0–100.");
             if (s.OfficeTier < 0) throw new SaveFormatException("Nível de escritório inválido.");
             if (s.InfraLevel < 0) throw new SaveFormatException("Nível de infraestrutura inválido.");
+            if (s.MonthlySignupLimit < 0 || s.SignupsThisMonth < 0 || s.WaitlistCount < 0 || s.WaitlistLostAccumulator < 0)
+                throw new SaveFormatException("Limite de vendas ou lista de espera inválidos.");
+            if (s.LoanBalanceCents < 0 || s.LoanInstallmentCents < 0 || s.LoanInstallmentsLeft < 0
+                || (s.LoanInstallmentsLeft == 0) != (s.LoanBalanceCents == 0))
+                throw new SaveFormatException("Empréstimo inconsistente.");
             if (s.Employees.Count == 0 || !s.Employees.Exists(e => e != null && e.IsFounder))
                 throw new SaveFormatException("Save sem fundador.");
             foreach (var c in s.Clients)

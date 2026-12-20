@@ -181,6 +181,9 @@ namespace Game.Core.Tests
         public void TechnicalNote_LateDelivery_StopsRejections()
         {
             var config = FastNoteConfig(leadDays: 2, effort: 1_000);
+            // Sem chamados: com habilidade 0 ninguém os resolveria e o atraso de SLA mascararia a recuperação.
+            config.TicketDailyChancePerClient = 0;
+            config.TicketExtraChanceWhileNonCompliant = 0;
             var state = MarketReadyState(config, 5, founderSkill: 0);
             var sim = new Simulation(state, config);
             sim.AdvanceDays(6);

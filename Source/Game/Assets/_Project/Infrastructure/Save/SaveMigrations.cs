@@ -16,6 +16,7 @@ namespace Game.Infrastructure.Save
             serializer.RegisterMigration(1, V1ToV2);
             serializer.RegisterMigration(2, V2ToV3);
             serializer.RegisterMigration(3, V3ToV4);
+            serializer.RegisterMigration(4, V4ToV5);
         }
 
         /// <summary>
@@ -104,6 +105,36 @@ namespace Game.Infrastructure.Save
                 foreach (var c in clients)
                     if (c is JObject client && client["AddOns"] == null) client["AddOns"] = new JArray();
         }
+        /// <summary>
+        /// v4 → v5: fundador desenvolvendo, sem limite de vendas nem lista de espera, sem empréstimo,
+        /// ninguém estagiário e nenhuma tarefa terceirizada.
+        /// </summary>
+        public static void V4ToV5(JObject root)
+        {
+            if (!(root["State"] is JObject state)) throw new Core.Save.SaveFormatException("Save v4 sem estado.");
+
+            if (state["FounderFocus"] == null) state["FounderFocus"] = FounderFocus.Development.ToString();
+            foreach (var key in new[] { "MonthlySignupLimit", "SignupsThisMonth", "WaitlistCount", "WaitlistLostAccumulator",
+                                        "LoanBalanceCents", "LoanInstallmentCents", "LoanInstallmentsLeft" })
+                if (state[key] == null) state[key] = 0;
+
+            if (state["Employees"] is JArray employees)
+                foreach (var e in employees)
+                {
+                    if (!(e is JObject employee)) continue;
+                    if (employee["IsIntern"] == null) employee["IsIntern"] = false;
+                    if (employee["ContractEndsAtMinutes"] == null) employee["ContractEndsAtMinutes"] = 0;
+                }
+
+            if (state["Candidates"] is JArray candidates)
+                foreach (var c in candidates)
+                    if (c is JObject candidate && candidate["IsIntern"] == null) candidate["IsIntern"] = false;
+
+            if (state["Tasks"] is JArray tasks)
+                foreach (var t in tasks)
+                    if (t is JObject task && task["OutsourcedUntilMinutes"] == null) task["OutsourcedUntilMinutes"] = 0;
+        }
+
         /// <summary>O enum é gravado como texto (StringEnumConverter), mas aceita número por robustez.</summary>
         private static TaskKind ParseKind(JToken token)
         {

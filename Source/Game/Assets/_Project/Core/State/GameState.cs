@@ -45,7 +45,32 @@ namespace Game.Core.State
         public string MarketingCampaignId = string.Empty;
         public long MarketingEndsAtMinutes;
 
+        /// <summary>Onde o fundador põe o tempo dele (esquema v5).</summary>
+        public FounderFocus FounderFocus = FounderFocus.Development;
+        /// <summary>Máximo de clientes novos por mês; 0 = sem limite (esquema v5).</summary>
+        public int MonthlySignupLimit;
+        public int SignupsThisMonth;
+        /// <summary>Interessados aguardando vaga por causa do limite de vendas (esquema v5).</summary>
+        public int WaitlistCount;
+        /// <summary>Desistências ainda não convertidas em perda de reputação (esquema v5).</summary>
+        public int WaitlistLostAccumulator;
+
+        /// <summary>Saldo devedor do empréstimo; 0 = sem empréstimo (esquema v5).</summary>
+        public long LoanBalanceCents;
+        public long LoanInstallmentCents;
+        public int LoanInstallmentsLeft;
+
         public int AllocateId() => NextId++;
+    }
+
+    public enum FounderFocus
+    {
+        /// <summary>Trabalha no backlog como qualquer pessoa da equipe.</summary>
+        Development = 0,
+        /// <summary>Pega chamados primeiro e rende mais neles.</summary>
+        Support = 1,
+        /// <summary>Não pega tarefas; traz clientes.</summary>
+        Sales = 2,
     }
 
     public enum TechnicalNoteStatus
@@ -102,6 +127,10 @@ namespace Game.Core.State
         public long HiredAtMinutes;
         /// <summary>Último treinamento; <see cref="NeverTrained"/> = nunca (esquema v4).</summary>
         public long LastTrainedAtMinutes = NeverTrained;
+        /// <summary>Estagiário: meio período, sem encargos, contrato com prazo (esquema v5).</summary>
+        public bool IsIntern;
+        /// <summary>Fim do contrato de estágio; 0 = sem prazo (esquema v5).</summary>
+        public long ContractEndsAtMinutes;
 
         public const long NeverTrained = -1;
     }
@@ -115,6 +144,8 @@ namespace Game.Core.State
         /// <summary>Salário pedido (bruto, sem encargos).</summary>
         public long MonthlySalaryCents;
         public long ExpiresAtMinutes;
+        /// <summary>Candidato a estágio (esquema v5).</summary>
+        public bool IsIntern;
     }
 
     public enum TaskKind
@@ -156,6 +187,8 @@ namespace Game.Core.State
         public long CompletedAtMinutes;
         /// <summary>Cliente que abriu o chamado; 0 = não é de um cliente específico (esquema v3).</summary>
         public int ClientId;
+        /// <summary>Terceirizada: um freelancer entrega neste instante; 0 = feita pela equipe (esquema v5).</summary>
+        public long OutsourcedUntilMinutes;
 
         public static int DefaultPriority(TaskKind kind)
         {

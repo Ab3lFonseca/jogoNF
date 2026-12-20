@@ -50,8 +50,7 @@ namespace Game.Bootstrap.Presentation
             ["infra.nuvem"] = "Nuvem gerenciada",
             ["infra.cluster"] = "Cluster com alta disponibilidade",
             ["infra.multiregiao"] = "Multirregião",
-            ["infra.incidente"] = "Incidente de infraestrutura",
-            ["nfe.emissao_autorizacao"] = "Emissão e autorização de NF-e",
+            ["infra.incidente"] = "Incidente de infraestrutura",            ["nfe.emissao_autorizacao"] = "Emissão e autorização de NF-e",
             ["nfe.danfe_pdf"] = "DANFE em PDF",
             ["nfe.carta_correcao"] = "Carta de Correção (CC-e)",
             ["nfe.inutilizacao_numeracao"] = "Inutilização de numeração",
@@ -78,6 +77,26 @@ namespace Game.Bootstrap.Presentation
                 case TaskKind.Regulatory: return "Fiscal";
                 case TaskKind.Support: return "Suporte";
                 default: return "Feature";
+            }
+        }
+
+        public static string Focus(FounderFocus focus)
+        {
+            switch (focus)
+            {
+                case FounderFocus.Support: return "Suporte";
+                case FounderFocus.Sales: return "Vendas";
+                default: return "Desenvolvimento";
+            }
+        }
+
+        public static string FocusHelp(FounderFocus focus)
+        {
+            switch (focus)
+            {
+                case FounderFocus.Support: return "atende chamados primeiro, 50% mais rápido";
+                case FounderFocus.Sales: return "não programa, mas traz mais clientes por dia";
+                default: return "pega a tarefa de maior prioridade do Backlog";
             }
         }
 

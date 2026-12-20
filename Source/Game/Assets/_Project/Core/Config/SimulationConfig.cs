@@ -146,6 +146,46 @@ namespace Game.Core.Config
         public int InfraIncidentMinEffort = 150;
         public int InfraIncidentMaxEffort = 450;
 
+        // Alavancas do começo de jogo (esquema v5).
+        /// <summary>Fator médio de energia no expediente usado pelo medidor de carga (energia cai de 100 a ~35 no dia).</summary>
+        public double LoadMeterEnergyFactor = 0.77;
+        /// <summary>Rendimento do fundador em chamados quando o foco é Suporte.</summary>
+        public double FounderSupportMultiplier = 1.5;
+        /// <summary>Clientes novos esperados a mais por dia quando o foco do fundador é Vendas.</summary>
+        public double FounderSalesLeadsPerDay = 0.3;
+        /// <summary>Quantos interessados cabem na lista de espera quando há limite de vendas.</summary>
+        public int WaitlistMax = 30;
+        /// <summary>Fração da lista de espera que desiste a cada virada de mês.</summary>
+        public double WaitlistMonthlyGiveUpFraction = 0.5;
+        /// <summary>A cada N desistências (ou interessados recusados com a lista cheia), −1 de reputação.</summary>
+        public int WaitlistGiveUpsPerReputationLoss = 4;
+
+        // Estágio (esquema v5): bolsa sem encargos de CLT (Lei 11.788/2008), meio período, contrato com prazo.
+        public int InternsPerPool = 1;
+        public int InternMinSkill = 15;
+        public int InternMaxSkill = 30;
+        public long InternMinStipendCents = Money.FromReais(1_500).Cents;
+        public long InternMaxStipendCents = Money.FromReais(2_000).Cents;
+        public long InternOverheadMonthlyCents = Money.FromReais(200).Cents;
+        /// <summary>Meio período: fração do rendimento de um contratado com a mesma habilidade.</summary>
+        public double InternWorkFactor = 0.5;
+        public int InternContractDays = 365;
+        public int InternSkillGainPerMonth = 2;
+        public int InternMaxSkillFromGrowth = 60;
+
+        // Freelancer (esquema v5): paga à vista para concluir uma tarefa fora da equipe.
+        public long FreelancePricePerPointCents = 4_00;
+        public int FreelancePointsPerDay = 400;
+        public int FreelanceMaxConcurrent = 3;
+
+        // Empréstimo de capital de giro (esquema v5): tabela Price, um por vez.
+        public long LoanBaseLimitCents = Money.FromReais(30_000).Cents;
+        public double LoanLimitPerMonthlyRevenue = 4.0;
+        public long LoanMaxLimitCents = Money.FromReais(80_000).Cents;
+        public long LoanMinAmountCents = Money.FromReais(5_000).Cents;
+        public double LoanMonthlyInterestRate = 0.025;
+        public int LoanInstallments = 12;
+
         // Falência
         public int BankruptcyAfterNegativeMonths = 3;
 
@@ -325,6 +365,21 @@ namespace Game.Core.Config
             if (InfraIncidentChancePerOverload < 0 || InfraIncidentSatisfactionPenalty < 0)
                 throw new InvalidOperationException("Parâmetros de incidente inválidos.");
             RequireRange(InfraIncidentMinEffort, InfraIncidentMaxEffort, "esforço de incidente");
+
+            if (LoadMeterEnergyFactor <= 0 || LoadMeterEnergyFactor > 1) throw new InvalidOperationException("LoadMeterEnergyFactor deve estar em (0, 1].");
+            if (FounderSupportMultiplier < 1 || FounderSalesLeadsPerDay < 0) throw new InvalidOperationException("Parâmetros de foco do fundador inválidos.");
+            if (WaitlistMax < 0 || WaitlistGiveUpsPerReputationLoss < 1) throw new InvalidOperationException("Parâmetros de lista de espera inválidos.");
+            RequireProbability(WaitlistMonthlyGiveUpFraction, nameof(WaitlistMonthlyGiveUpFraction));
+            if (InternsPerPool < 0 || InternContractDays < 1 || InternSkillGainPerMonth < 0 || InternOverheadMonthlyCents < 0)
+                throw new InvalidOperationException("Parâmetros de estágio inválidos.");
+            RequireRange(InternMinSkill, InternMaxSkill, "habilidade de estagiário");
+            if (InternMinStipendCents <= 0 || InternMaxStipendCents < InternMinStipendCents) throw new InvalidOperationException("Bolsa de estágio inválida.");
+            if (InternWorkFactor <= 0 || InternWorkFactor > 1) throw new InvalidOperationException("InternWorkFactor deve estar em (0, 1].");
+            if (FreelancePricePerPointCents < 0 || FreelancePointsPerDay < 1 || FreelanceMaxConcurrent < 0)
+                throw new InvalidOperationException("Parâmetros de freelancer inválidos.");
+            if (LoanBaseLimitCents < 0 || LoanMaxLimitCents < LoanBaseLimitCents || LoanMinAmountCents <= 0 || LoanLimitPerMonthlyRevenue < 0
+                || LoanMonthlyInterestRate < 0 || LoanMonthlyInterestRate >= 1 || LoanInstallments < 1)
+                throw new InvalidOperationException("Parâmetros de empréstimo inválidos.");
         }
 
         private static void ValidateDefinition(TaskDefinition t, HashSet<string> ids)

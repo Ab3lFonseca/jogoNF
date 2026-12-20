@@ -95,6 +95,14 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
 - **Impostos:** 6% sobre a receita no fechamento (Simples Nacional, Anexo III, 1ª faixa, simplificado).
 - **Indicação:** satisfação média ≥ 70 no início do mês dá +1 de reputação. A captação diária escala com a reputação.
 
+**Alavancas do 1º ano (2026-12-20, save v5):** o vale entre ~27 clientes (o fundador sozinho satura) e ~45 (a primeira contratação se paga) continua existindo, mas o jogador o vê chegar e tem como atravessá-lo. Valores e resultado do harness em `Plano-Inicio-e-Investimentos.md`, seção 7.
+- **Carga:** demanda semanal estimada ÷ capacidade da equipe, na barra superior; o painel Clientes diz até quantos clientes a equipe atual aguenta.
+- **Foco do fundador:** Desenvolvimento, Suporte (chamados primeiro, 1,5×) ou Vendas (+0,3 cliente/dia, não programa).
+- **Limite de vendas:** clientes além do limite mensal vão para uma fila de espera; metade desiste a cada mês e as desistências custam reputação.
+- **Estagiário:** barato, sem encargos nem rescisão, rende metade, cresce 2 pontos por mês e sai após 1 ano.
+- **Freelancer:** paga-se à vista para tirar uma tarefa do Backlog (exceto o MVP), com prazo de entrega; até 3 ao mesmo tempo.
+- **Empréstimo:** capital de giro com limite atrelado à receita, 2,5% ao mês, 12 parcelas no fechamento.
+
 **Produtos e investimentos (2026-12-20, save v4):**
 - **Linhas de produto.** Cada linha é outro documento fiscal. Desenvolver custa caixa na hora e vira tarefa no Backlog. Depois de lançada, a linha traz mais clientes por dia, e os clientes contratam o módulo, que soma na mensalidade: 25% já assinam com ele, e quem tem satisfação ≥ 60 adota aos poucos.
 

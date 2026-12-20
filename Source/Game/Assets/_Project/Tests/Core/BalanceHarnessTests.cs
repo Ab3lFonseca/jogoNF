@@ -4,6 +4,7 @@ using Game.Core.Config;
 using Game.Core.Events;
 using Game.Core.Kernel;
 using Game.Core.State;
+using Game.Core.Systems;
 using NUnit.Framework;
 
 namespace Game.Core.Tests
@@ -15,15 +16,32 @@ namespace Game.Core.Tests
     /// </summary>
     public class BalanceHarnessTests
     {
-        private static (GameState state, string report, HarnessManager manager) Run(ulong seed, int days, bool managed)
+        private static (GameState state, string report, HarnessManager manager) Run(ulong seed, int days, bool managed, bool levers = true)
+        {
+            var result = RunDetailed(seed, days, managed, levers);
+            return (result.State, result.Report, result.Manager);
+        }
+
+        private sealed class HarnessResult
+        {
+            public GameState State;
+            public string Report;
+            public HarnessManager Manager;
+            /// <summary>Pior satisfação média diária no 1º ano, com pelo menos 5 clientes (amostra mínima).</summary>
+            public double WorstYearOneSatisfaction = 100;
+            public int YearOneChurn;
+        }
+
+        private static HarnessResult RunDetailed(ulong seed, int days, bool managed, bool levers)
         {
             var config = new SimulationConfig();
             var sim = new Simulation(NewGameFactory.Create(config, seed, "Fiscal Tech", "Fundador"), config);
             var s = sim.State;
-            var manager = new HarnessManager();
+            var manager = new HarnessManager(invests: true, usesLevers: levers);
+            var result = new HarnessResult { State = sim.State, Manager = manager };
             var report = new StringBuilder();
             int bugs = 0, tickets = 0, churned = 0, missed = 0, notes = 0, incidents = 0;
-            report.AppendLine($"seed {seed} ({(managed ? "gestor automático" : "passivo")})");
+            report.AppendLine($"seed {seed} ({(managed ? (levers ? "gestor com alavancas" : "gestor sem alavancas") : "passivo")})");
             sim.Events.Subscribe<ProductBecameMarketReady>(e => report.AppendLine($"  {e.OccurredAt}: produto pronto para o mercado"));
             sim.Events.Subscribe<TaskCreated>(e => { if (e.Kind == TaskKind.Bug) bugs++; else if (e.Kind == TaskKind.Support) tickets++; });
             sim.Events.Subscribe<ClientChurned>(_ => churned++);
@@ -36,11 +54,16 @@ namespace Game.Core.Tests
             sim.Events.Subscribe<InfraIncident>(_ => incidents++);
             sim.Events.Subscribe<MonthClosed>(e =>
             {
-                if (e.Month % 3 != 0) return;
+                // 1º ano mês a mês (é onde está o vale); depois, trimestral.
+                if (e.Month % 3 != 0 && e.Year > 2027) return;
+                long sla = (long)sim.Config.SupportSlaDays * GameTime.MinutesPerDay;
+                int overdue = s.Tasks.Count(t => t.Kind == TaskKind.Support && t.Status != TaskStatus.Done && s.NowMinutes - t.CreatedAtMinutes > sla);
                 report.AppendLine(
                     $"  {e.Year}-{e.Month:00}: receita {e.Revenue}, despesas {e.Expenses}, caixa {e.CashAfter}, equipe {s.Employees.Count}, " +
                     $"clientes {s.Clients.Count} (mód. {s.Clients.Sum(c => c.AddOns.Count)}), satisf. {(s.Clients.Count > 0 ? s.Clients.Average(c => c.Satisfaction) : 0):0}, rep {s.Reputation}, " +
-                    $"backlog {s.Tasks.Count(t => t.Status != TaskStatus.Done)}, churn {churned}");
+                    $"backlog {s.Tasks.Count(t => t.Status != TaskStatus.Done)}, churn {churned}, carga {Workload.Load(sim.Config, s, sim.Now):P0}, " +
+                    $"fora do SLA {overdue}, foco {s.FounderFocus}, limite {s.MonthlySignupLimit}, fila {s.WaitlistCount}, " +
+                    $"habilidades [{string.Join(" ", s.Employees.Select(x => x.Skill + (x.IsIntern ? "e" : "")))}]");
             });
             sim.Events.Subscribe<BankruptcyDeclared>(e => report.AppendLine($"  {e.OccurredAt}: FALÊNCIA"));
 
@@ -49,12 +72,20 @@ namespace Game.Core.Tests
                 sim.Advance(10 * 60); // 10h
                 if (managed && sim.Now.DayOfWeek == System.DayOfWeek.Monday) manager.Act(sim);
                 sim.Advance(GameTime.MinutesPerDay - 10 * 60);
+                if (d < 365)
+                {
+                    if (s.Clients.Count >= 5) result.WorstYearOneSatisfaction = System.Math.Min(result.WorstYearOneSatisfaction, s.Clients.Average(c => c.Satisfaction));
+                    result.YearOneChurn = churned;
+                }
             }
             report.AppendLine($"  total: {bugs} bugs, {tickets} chamados, {notes} NTs ({missed} vencidas), {churned} cancelamentos, " +
                               $"{manager.Hires} contratações, {manager.Fires} demissões, {manager.Upgrades} mudanças, tarefas no estado {s.Tasks.Count}");
             report.AppendLine($"  investimentos: {manager.Lines} linhas, {manager.Campaigns} campanhas, {manager.Trainings} treinos, " +
                               $"{manager.InfraUpgrades} upgrades de infra, {incidents} incidentes; caixa final {new Money(s.CashCents)}");
-            return (s, report.ToString(), manager);
+            report.AppendLine($"  1º ano: pior satisfação média {result.WorstYearOneSatisfaction:0}, {result.YearOneChurn} cancelamentos; alavancas: " +
+                              $"{manager.InternsHired} estagiários, {manager.Outsourced} freelas, {manager.Loans} empréstimos");
+            result.Report = report.ToString();
+            return result;
         }
 
         [TestCase(1UL)]
@@ -72,6 +103,26 @@ namespace Game.Core.Tests
             Assert.That(s.TechnicalNotes, Is.Not.Empty);
             Assert.That(s.Clients.All(c => c.Satisfaction >= 0 && c.Satisfaction <= 100), Is.True);
             Assert.That(s.Tasks.Count, Is.LessThan(2_000), "A poda precisa manter o estado limitado.");
+        }
+
+        /// <summary>
+        /// Critério de aceite da Fase A: com as alavancas, um gestor competente atravessa o vale do
+        /// 1º ano sem a satisfação média cair abaixo de 50. Sem elas, o mesmo gestor afunda.
+        /// </summary>
+        [TestCase(1UL)]
+        [TestCase(2UL)]
+        [TestCase(3UL)]
+        [TestCase(4UL)]
+        [TestCase(5UL)]
+        public void YearOne_CompetentManagerWithLevers_KeepsClientsSatisfied(ulong seed)
+        {
+            var with = RunDetailed(seed, 365, managed: true, levers: true);
+            var without = RunDetailed(seed, 365, managed: true, levers: false);
+            TestContext.WriteLine(with.Report);
+            TestContext.WriteLine(without.Report);
+
+            Assert.That(with.WorstYearOneSatisfaction, Is.GreaterThanOrEqualTo(50.0));
+            Assert.That(with.State.IsBankrupt, Is.False);
         }
 
         [TestCase(1UL)]

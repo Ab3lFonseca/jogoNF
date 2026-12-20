@@ -292,6 +292,14 @@ namespace Game.Bootstrap.Presentation
             _subscriptions.Add(bus.Subscribe<ProductBecameMarketReady>(e => _hud.Toast("O emissor está no mercado! Os primeiros clientes já podem assinar.", "good")));
             _subscriptions.Add(bus.Subscribe<EmployeeHired>(e => _hud.Toast($"{e.Name} entrou para a equipe (habilidade {e.Skill}).", "good")));
             _subscriptions.Add(bus.Subscribe<EmployeeFired>(e => _hud.Toast($"{e.Name} saiu da equipe. Rescisão: {Texts.Money(e.Severance, false)}.", "bad")));
+            _subscriptions.Add(bus.Subscribe<FounderFocusChanged>(e => _hud.Toast($"Fundador agora foca em {Texts.Focus(e.Focus).ToLowerInvariant()}.", null, "founder.focus")));
+            _subscriptions.Add(bus.Subscribe<WaitlistGaveUp>(e => _hud.Toast(e.ReputationLost > 0
+                ? $"{e.Count} interessado(s) desistiram da fila de espera. Reputação -{e.ReputationLost}."
+                : $"{e.Count} interessado(s) desistiram da fila de espera.", "bad")));
+            _subscriptions.Add(bus.Subscribe<InternContractEnded>(e => _hud.Toast($"O estágio de {e.Name} terminou.", null)));
+            _subscriptions.Add(bus.Subscribe<TaskOutsourced>(e => _hud.Toast($"Freelancer contratado: {Texts.Name(e.DefinitionId)} por {Texts.Money(e.Cost, false)}, entrega em {Texts.Date(e.DeliveryAt)}.", null)));
+            _subscriptions.Add(bus.Subscribe<LoanTaken>(e => _hud.Toast($"Empréstimo de {Texts.Money(e.Amount, false)} liberado: {e.Installments}× de {Texts.Money(e.Installment, false)}.", "good")));
+            _subscriptions.Add(bus.Subscribe<LoanPaidOff>(e => _hud.Toast(e.Early ? "Empréstimo quitado antecipadamente." : "Última parcela paga: empréstimo quitado.", "good")));
             _subscriptions.Add(bus.Subscribe<CandidatesRefreshed>(e => _hud.Toast($"{e.Count} novos currículos na aba Equipe.", null, "candidates")));
             _subscriptions.Add(bus.Subscribe<OfficeUpgraded>(e =>
             {
@@ -385,6 +393,15 @@ namespace Game.Bootstrap.Presentation
                 case "employee.max_skill": return "Habilidade já está no máximo.";
                 case "training.cooldown": return "Essa pessoa foi treinada há pouco tempo.";
                 case "infra.max_level": return "A infraestrutura já está no nível máximo.";
+                case "focus.invalid": return "Foco do fundador inválido.";
+                case "signup.invalid_limit": return "O limite de vendas não pode ser negativo.";
+                case "task.already_outsourced": return "Essa tarefa já está com um freelancer.";
+                case "task.core_product": return "O MVP do emissor é o coração da empresa: não dá para terceirizar.";
+                case "freelance.limit": return "Já há freelancers demais trabalhando ao mesmo tempo.";
+                case "loan.active": return "Quite o empréstimo atual antes de pegar outro.";
+                case "loan.invalid_amount": return "Valor de empréstimo abaixo do mínimo.";
+                case "loan.over_limit": return "Valor acima do limite de crédito.";
+                case "loan.none": return "Não há empréstimo para quitar.";
                 default: return "Ação não permitida (" + code + ").";
             }
         }

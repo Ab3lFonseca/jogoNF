@@ -1,4 +1,5 @@
 using Game.Core.Kernel;
+using Game.Core.State;
 
 namespace Game.Core.Events
 {
@@ -297,6 +298,94 @@ namespace Game.Core.Events
             TaskId = taskId;
             Clients = clients;
             Capacity = capacity;
+        }
+    }
+
+    public sealed class FounderFocusChanged : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public FounderFocus Focus { get; }
+
+        public FounderFocusChanged(GameTime at, FounderFocus focus)
+        {
+            OccurredAt = at;
+            Focus = focus;
+        }
+    }
+
+    /// <summary>Virada de mês com lista de espera: parte desistiu e, a cada N desistências, a reputação cai.</summary>
+    public sealed class WaitlistGaveUp : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int Count { get; }
+        public int ReputationLost { get; }
+
+        public WaitlistGaveUp(GameTime at, int count, int reputationLost)
+        {
+            OccurredAt = at;
+            Count = count;
+            ReputationLost = reputationLost;
+        }
+    }
+
+    public sealed class InternContractEnded : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int EmployeeId { get; }
+        public string Name { get; }
+
+        public InternContractEnded(GameTime at, int employeeId, string name)
+        {
+            OccurredAt = at;
+            EmployeeId = employeeId;
+            Name = name;
+        }
+    }
+
+    public sealed class TaskOutsourced : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int TaskId { get; }
+        public string DefinitionId { get; }
+        public Money Cost { get; }
+        public GameTime DeliveryAt { get; }
+
+        public TaskOutsourced(GameTime at, int taskId, string definitionId, Money cost, GameTime deliveryAt)
+        {
+            OccurredAt = at;
+            TaskId = taskId;
+            DefinitionId = definitionId;
+            Cost = cost;
+            DeliveryAt = deliveryAt;
+        }
+    }
+
+    public sealed class LoanTaken : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public Money Amount { get; }
+        public Money Installment { get; }
+        public int Installments { get; }
+
+        public LoanTaken(GameTime at, Money amount, Money installment, int installments)
+        {
+            OccurredAt = at;
+            Amount = amount;
+            Installment = installment;
+            Installments = installments;
+        }
+    }
+
+    public sealed class LoanPaidOff : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        /// <summary>Quitação antecipada (paga o saldo de uma vez) ou última parcela.</summary>
+        public bool Early { get; }
+
+        public LoanPaidOff(GameTime at, bool early)
+        {
+            OccurredAt = at;
+            Early = early;
         }
     }
 

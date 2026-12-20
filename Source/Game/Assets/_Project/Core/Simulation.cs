@@ -136,6 +136,8 @@ namespace Game.Core
                 Energy = 100,
                 MonthlySalaryCents = candidate.MonthlySalaryCents,
                 HiredAtMinutes = _state.NowMinutes,
+                IsIntern = candidate.IsIntern,
+                ContractEndsAtMinutes = candidate.IsIntern ? _state.NowMinutes + (long)_config.InternContractDays * GameTime.MinutesPerDay : 0,
             };
             _state.Employees.Add(employee);
             PublishNow(new EmployeeHired(Now, employee.Id, employee.Name, employee.Skill, new Money(employee.MonthlySalaryCents)));
@@ -153,14 +155,10 @@ namespace Game.Core
             if (employee == null) return CommandResult.Fail("employee.not_found", $"Funcionário {command.EmployeeId}");
             if (employee.IsFounder) return CommandResult.Fail("employee.is_founder");
 
-            foreach (var task in _state.Tasks)
-            {
-                if (task.AssigneeId != employee.Id) continue;
-                task.AssigneeId = 0;
-                if (task.Status == TaskStatus.InProgress) task.Status = TaskStatus.Open;
-            }
+            Staff.ReleaseTasks(_state, employee.Id);
 
-            var severance = new Money(FinanceSystem.RoundCents(employee.MonthlySalaryCents * _config.SeveranceSalaries));
+            // Estágio não tem multa rescisória.
+            var severance = employee.IsIntern ? Money.Zero : new Money(FinanceSystem.RoundCents(employee.MonthlySalaryCents * _config.SeveranceSalaries));
             _state.CashCents -= severance.Cents;
             _state.Employees.Remove(employee);
             PublishNow(new EmployeeFired(Now, employee.Id, employee.Name, severance));
@@ -262,6 +260,115 @@ namespace Game.Core
             return CommandResult.Ok();
         }
 
+        /// <summary>Muda o foco do fundador. A tarefa atual dele volta ao backlog, com o progresso.</summary>
+        public CommandResult Execute(SetFounderFocusCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (!Enum.IsDefined(typeof(FounderFocus), command.Focus)) return CommandResult.Fail("focus.invalid");
+            if (_state.FounderFocus == command.Focus) return CommandResult.Ok();
+
+            _state.FounderFocus = command.Focus;
+            var founder = _state.Employees.Find(e => e.IsFounder);
+            if (founder != null) Staff.ReleaseTasks(_state, founder.Id);
+            PublishNow(new FounderFocusChanged(Now, command.Focus));
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Limite de clientes novos por mês (0 = sem limite). Quem passar do limite vai para a lista de espera.</summary>
+        public CommandResult Execute(SetSignupLimitCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (command.Limit < 0) return CommandResult.Fail("signup.invalid_limit");
+            _state.MonthlySignupLimit = command.Limit;
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Preço e prazo de um freelancer para o que falta da tarefa.</summary>
+        public static (long costCents, int days) FreelanceQuote(SimulationConfig config, TaskState task)
+        {
+            double remaining = Math.Max(1.0, task.EffortPoints - task.Progress);
+            long cost = (long)Math.Ceiling(remaining) * config.FreelancePricePerPointCents;
+            int days = Math.Max(1, (int)Math.Ceiling(remaining / config.FreelancePointsPerDay));
+            return (cost, days);
+        }
+
+        public int OutsourcedCount
+        {
+            get
+            {
+                int n = 0;
+                foreach (var t in _state.Tasks) if (t.Status != TaskStatus.Done && t.OutsourcedUntilMinutes != 0) n++;
+                return n;
+            }
+        }
+
+        /// <summary>
+        /// Paga um freelancer para entregar a tarefa. O MVP do emissor não pode ser terceirizado:
+        /// o produto central é construído pela empresa.
+        /// </summary>
+        public CommandResult Execute(OutsourceTaskCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            var task = Backlog.Find(_state, command.TaskId);
+            if (task == null) return CommandResult.Fail("task.not_found", $"Tarefa {command.TaskId}");
+            if (task.Status == TaskStatus.Done) return CommandResult.Fail("task.already_done");
+            if (task.OutsourcedUntilMinutes != 0) return CommandResult.Fail("task.already_outsourced");
+            if (task.MakesProductMarketReady) return CommandResult.Fail("task.core_product");
+            if (OutsourcedCount >= _config.FreelanceMaxConcurrent) return CommandResult.Fail("freelance.limit");
+            var (cost, days) = FreelanceQuote(_config, task);
+            if (_state.CashCents < cost) return CommandResult.Fail("cash.insufficient");
+
+            _state.CashCents -= cost;
+            if (task.AssigneeId != 0)
+            {
+                var assignee = _state.Employees.Find(e => e.Id == task.AssigneeId);
+                if (assignee != null) assignee.CurrentTaskId = 0;
+                task.AssigneeId = 0;
+            }
+            task.Status = TaskStatus.InProgress;
+            task.OutsourcedUntilMinutes = _state.NowMinutes + (long)days * GameTime.MinutesPerDay;
+            PublishNow(new TaskOutsourced(Now, task.Id, task.DefinitionId, new Money(cost), new GameTime(task.OutsourcedUntilMinutes)));
+            _logger.Info($"[Freelancer] Tarefa {task.Id} ({task.DefinitionId}) por {new Money(cost)}, entrega em {days} dia(s).");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Toma um empréstimo de capital de giro (tabela Price). Um por vez, dentro do limite.</summary>
+        public CommandResult Execute(TakeLoanCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (_state.LoanInstallmentsLeft > 0) return CommandResult.Fail("loan.active");
+            if (command.AmountCents < _config.LoanMinAmountCents) return CommandResult.Fail("loan.invalid_amount");
+            if (command.AmountCents > FinanceSystem.LoanLimitCents(_config, _state)) return CommandResult.Fail("loan.over_limit");
+
+            _state.CashCents += command.AmountCents;
+            _state.LoanBalanceCents = command.AmountCents;
+            _state.LoanInstallmentCents = FinanceSystem.LoanInstallmentCents(_config, command.AmountCents);
+            _state.LoanInstallmentsLeft = _config.LoanInstallments;
+            PublishNow(new LoanTaken(Now, new Money(command.AmountCents), new Money(_state.LoanInstallmentCents), _state.LoanInstallmentsLeft));
+            _logger.Info($"[Financeiro] Empréstimo de {new Money(command.AmountCents)} em {_state.LoanInstallmentsLeft}× de {new Money(_state.LoanInstallmentCents)}.");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Quita o empréstimo pagando o saldo devedor (sem os juros futuros).</summary>
+        public CommandResult Execute(PayOffLoanCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (_state.LoanInstallmentsLeft <= 0) return CommandResult.Fail("loan.none");
+            if (_state.CashCents < _state.LoanBalanceCents) return CommandResult.Fail("cash.insufficient");
+
+            _state.CashCents -= _state.LoanBalanceCents;
+            _state.LoanBalanceCents = 0;
+            _state.LoanInstallmentCents = 0;
+            _state.LoanInstallmentsLeft = 0;
+            PublishNow(new LoanPaidOff(Now, early: true));
+            return CommandResult.Ok();
+        }
+
         public int OfficeCapacity => _config.OfficeTiers[Math.Max(0, Math.Min(_config.OfficeTiers.Count - 1, _state.OfficeTier))].Capacity;
 
         public SimulationConfig Config => _config;
@@ -292,6 +399,32 @@ namespace Game.Core
     public sealed class UpgradeOfficeCommand { }
 
     public sealed class UpgradeInfraCommand { }
+
+    public sealed class SetFounderFocusCommand
+    {
+        public FounderFocus Focus { get; }
+        public SetFounderFocusCommand(FounderFocus focus) => Focus = focus;
+    }
+
+    public sealed class SetSignupLimitCommand
+    {
+        public int Limit { get; }
+        public SetSignupLimitCommand(int limit) => Limit = limit;
+    }
+
+    public sealed class OutsourceTaskCommand
+    {
+        public int TaskId { get; }
+        public OutsourceTaskCommand(int taskId) => TaskId = taskId;
+    }
+
+    public sealed class TakeLoanCommand
+    {
+        public long AmountCents { get; }
+        public TakeLoanCommand(long amountCents) => AmountCents = amountCents;
+    }
+
+    public sealed class PayOffLoanCommand { }
 
     public sealed class StartProductLineCommand
     {
