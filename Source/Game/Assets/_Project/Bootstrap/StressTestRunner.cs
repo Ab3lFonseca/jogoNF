@@ -66,6 +66,7 @@ namespace Game.Bootstrap
         private readonly List<float> _frameTimes = new List<float>(8192);
         private readonly Report _report = new Report();
         private Random _rng;
+        private Material _floorMat, _wallMat, _deskMat, _agentMat;
         private float _elapsed;
         private bool _finished;
 
@@ -76,9 +77,12 @@ namespace Game.Bootstrap
             public bool Arrived;
         }
 
-        public void Configure(string reportPath, int agents, float warmupSeconds, float measureSeconds, float minFps)
+        private string _screenshotPath;
+
+        public void Configure(string reportPath, int agents, float warmupSeconds, float measureSeconds, float minFps, string screenshotPath = null)
         {
             _reportPath = reportPath;
+            _screenshotPath = screenshotPath;
             _agentCount = Mathf.Max(1, agents);
             _warmup = Mathf.Max(0f, warmupSeconds);
             _measure = Mathf.Max(1f, measureSeconds);
@@ -99,6 +103,7 @@ namespace Game.Bootstrap
                 _report.measureSeconds = _measure;
                 _report.minFpsRequired = _minFps;
 
+                LoadMaterials();
                 var office = BuildOffice();
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 var surface = office.AddComponent<NavMeshSurface>();
@@ -153,13 +158,13 @@ namespace Game.Bootstrap
         private GameObject BuildOffice()
         {
             var root = new GameObject("StressOffice");
-            Block(root, "Piso", new Vector3(0, -0.05f, 0), new Vector3(OfficeWidth, 0.1f, OfficeDepth));
+            Block(root, _floorMat, "Piso", new Vector3(0, -0.05f, 0), new Vector3(OfficeWidth, 0.1f, OfficeDepth));
 
             float hw = OfficeWidth / 2f, hd = OfficeDepth / 2f;
-            Block(root, "Parede N", new Vector3(0, WallHeight / 2, hd), new Vector3(OfficeWidth, WallHeight, 0.2f));
-            Block(root, "Parede S", new Vector3(0, WallHeight / 2, -hd), new Vector3(OfficeWidth, WallHeight, 0.2f));
-            Block(root, "Parede L", new Vector3(hw, WallHeight / 2, 0), new Vector3(0.2f, WallHeight, OfficeDepth));
-            Block(root, "Parede O", new Vector3(-hw, WallHeight / 2, 0), new Vector3(0.2f, WallHeight, OfficeDepth));
+            Block(root, _wallMat, "Parede N", new Vector3(0, WallHeight / 2, hd), new Vector3(OfficeWidth, WallHeight, 0.2f));
+            Block(root, _wallMat, "Parede S", new Vector3(0, WallHeight / 2, -hd), new Vector3(OfficeWidth, WallHeight, 0.2f));
+            Block(root, _wallMat, "Parede L", new Vector3(hw, WallHeight / 2, 0), new Vector3(0.2f, WallHeight, OfficeDepth));
+            Block(root, _wallMat, "Parede O", new Vector3(-hw, WallHeight / 2, 0), new Vector3(0.2f, WallHeight, OfficeDepth));
 
             // Divisória central com três portas de 3 m: separa "Desenvolvimento" de "Suporte/Comercial".
             float doorWidth = 3f;
@@ -168,10 +173,10 @@ namespace Game.Bootstrap
             foreach (float door in doorCenters)
             {
                 float segEnd = door - doorWidth / 2f;
-                WallSegment(root, segStart, segEnd, 0f);
+                WallSegment(root, _wallMat, segStart, segEnd, 0f);
                 segStart = door + doorWidth / 2f;
             }
-            WallSegment(root, segStart, hw, 0f);
+            WallSegment(root, _wallMat, segStart, hw, 0f);
 
             // Mesas em grade, metade de cada lado da divisória. Destinos ficam 1,2 m à frente de cada mesa.
             float marginX = 6f, marginZ = 4f;
@@ -185,7 +190,7 @@ namespace Game.Bootstrap
                     int half = r / (DeskRows / 2);           // 0 = sul, 1 = norte
                     int rowInHalf = r % (DeskRows / 2);
                     float z = (half == 0 ? -hd : 0f) + marginZ + rowInHalf * stepZ;
-                    Block(root, $"Mesa {c}-{r}", new Vector3(x, 0.4f, z), new Vector3(2.4f, 0.8f, 1.2f));
+                    Block(root, _deskMat, $"Mesa {c}-{r}", new Vector3(x, 0.4f, z), new Vector3(2.4f, 0.8f, 1.2f));
                     _waypoints.Add(new Vector3(x, 0f, z - 1.2f));
                 }
             }
@@ -196,14 +201,35 @@ namespace Game.Bootstrap
             return root;
         }
 
-        private static void WallSegment(GameObject root, float xFrom, float xTo, float z)
+        /// <summary>
+        /// Materiais URP de protótipo (Assets/_Project/Resources/Materials). Sem eles a cena sai magenta
+        /// na build, porque o material padrão do pipeline usado por CreatePrimitive é removido no stripping.
+        /// </summary>
+        private void LoadMaterials()
+        {
+            _floorMat = LoadMaterial("Proto_Floor");
+            _wallMat = LoadMaterial("Proto_Wall");
+            _deskMat = LoadMaterial("Proto_Desk");
+            _agentMat = LoadMaterial("Proto_Agent");
+        }
+
+        private static Material LoadMaterial(string name)
+        {
+            var mat = Resources.Load<Material>("Materials/" + name);
+            if (mat == null) throw new InvalidOperationException($"Material '{name}' não encontrado em Resources/Materials.");
+            if (mat.shader == null || !mat.shader.isSupported)
+                throw new InvalidOperationException($"Shader do material '{name}' ausente ou não suportado ({mat.shader?.name}).");
+            return mat;
+        }
+
+        private static void WallSegment(GameObject root, Material material, float xFrom, float xTo, float z)
         {
             float length = xTo - xFrom;
             if (length <= 0.01f) return;
-            Block(root, "Divisória", new Vector3((xFrom + xTo) / 2f, WallHeight / 2f, z), new Vector3(length, WallHeight, 0.2f));
+            Block(root, material, "Divisória", new Vector3((xFrom + xTo) / 2f, WallHeight / 2f, z), new Vector3(length, WallHeight, 0.2f));
         }
 
-        private static void Block(GameObject root, string name, Vector3 position, Vector3 size)
+        private static void Block(GameObject root, Material material, string name, Vector3 position, Vector3 size)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             go.name = name;
@@ -211,6 +237,7 @@ namespace Game.Bootstrap
             go.transform.localPosition = position;
             go.transform.localScale = size;
             go.isStatic = true;
+            go.GetComponent<Renderer>().sharedMaterial = material;
         }
 
         private void SpawnAgents()
@@ -233,6 +260,7 @@ namespace Game.Bootstrap
                 var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
                 go.name = "Agente " + i;
                 Destroy(go.GetComponent<Collider>());
+                go.GetComponent<Renderer>().sharedMaterial = _agentMat;
                 go.transform.localScale = new Vector3(0.6f, 0.9f, 0.6f);
                 go.transform.position = hit.position + Vector3.up * 0.9f;
 
@@ -363,6 +391,34 @@ namespace Game.Bootstrap
             }
             Debug.Log($"[StressTest] {(_report.passed ? "APROVADO" : "REPROVADO")}: {_report.agentsSpawned} agentes, " +
                       $"FPS médio {_report.avgFps:0.0}, 1% low {_report.onePercentLowFps:0.0}, p99 {_report.p99FrameMs:0.0} ms. {_report.failure}");
+
+            // Captura depois da medição (não afeta os números); a gravação ocorre no fim do frame.
+            if (!string.IsNullOrWhiteSpace(_screenshotPath))
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(Path.GetFullPath(_screenshotPath));
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    ScreenCapture.CaptureScreenshot(_screenshotPath);
+                    StartCoroutine(QuitAfterFrames(5));
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[StressTest] Falha na captura de tela: {ex.Message}");
+                }
+            }
+            Quit();
+        }
+
+        private System.Collections.IEnumerator QuitAfterFrames(int frames)
+        {
+            for (int i = 0; i < frames; i++) yield return null;
+            Quit();
+        }
+
+        private void Quit()
+        {
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else

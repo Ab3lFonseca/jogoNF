@@ -42,7 +42,8 @@ namespace Game.Bootstrap
                     ParseInt(GetArgValue("--stress-agents"), 300),
                     ParseFloat(GetArgValue("--stress-warmup"), 5f),
                     ParseFloat(GetArgValue("--stress-duration"), 30f),
-                    ParseFloat(GetArgValue("--stress-min-fps"), 0f));
+                    ParseFloat(GetArgValue("--stress-min-fps"), 0f),
+                    GetArgValue("--stress-screenshot"));
                 return; // sem menu: _session fica nulo e OnGUI/Update não fazem nada
             }
 

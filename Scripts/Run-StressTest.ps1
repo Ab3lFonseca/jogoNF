@@ -40,6 +40,7 @@ try {
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
     $report = Join-Path $logDir 'stress-report.json'
     $playerLog = Join-Path $logDir 'player-stress.log'
+    $screenshot = Join-Path $logDir 'stress-screenshot.png'
 
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $playerArgs = @(
@@ -47,6 +48,7 @@ try {
         '--stress-agents', $Agents, '--stress-warmup', $WarmupSeconds,
         '--stress-duration', $DurationSeconds, '--stress-min-fps', $MinFps.ToString($inv),
         '-screen-fullscreen', '0', '-screen-width', $Width, '-screen-height', $Height,
+        '--stress-screenshot', "`"$screenshot`"",
         '-logFile', "`"$playerLog`""
     )
 
@@ -77,6 +79,7 @@ try {
     Write-Host ("  NavMesh        : gerado em {0:0} ms" -f $r.navMeshBuildMs)
     Write-Host ("  Hardware       : {0} ({1} núcleos) · {2} · {3} MB RAM · {4}" -f $r.cpu, $r.cpuCores, $r.gpu, $r.ramMb, $r.resolution)
     Write-Host ("  Relatório      : {0}" -f $report)
+    if (Test-Path $screenshot) { Write-Host ("  Captura        : {0}" -f $screenshot) } else { Write-Warning 'Captura de tela não foi gerada.' }
 
     if ($r.passed -and $proc.ExitCode -eq 0) { exit 0 }
     exit 50

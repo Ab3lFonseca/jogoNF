@@ -90,5 +90,6 @@ test do executável passa fora do editor e o resultado do stress test fica docum
 
 **Estado (2026-12-20): critérios atendidos em Development (Mono).** 30/30 testes no .NET e no EditMode.
 Build e instalador gerados por script. Smoke test aprovado no executável e no jogo instalado. Stress test
-documentado em `StressTest.md`. Ficam para o início da Fase 1: build Release (IL2CPP), migração para URP,
-job da Unity no CI e meta de FPS no hardware-alvo.
+documentado em `StressTest.md`. Migração para URP feita em seguida, com o stress test refeito (300 agentes:
+393 FPS médios, 1% low 198). Ficam para a Fase 1: build Release (IL2CPP), job da Unity no CI e meta de FPS
+no hardware-alvo.
