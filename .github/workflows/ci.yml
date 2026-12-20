@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    name: Núcleo da simulação (.NET)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Testes
+        run: dotnet test Source/DotNet/Game.sln --configuration Release --nologo --logger "trx;LogFileName=core-tests.trx" --results-directory TestResults
+
+      - name: Publicar resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-test-results
+          path: TestResults/
+          retention-days: 14
+
+  # Build Unity Windows: entra quando o projeto Unity existir e os secrets de licença
+  # (UNITY_LICENSE / UNITY_EMAIL / UNITY_PASSWORD) forem cadastrados pelo dono do repositório.
+  # Plano: runner Windows (exigido pelo IL2CPP para Windows) executando Scripts/Build-Windows.ps1
+  # e publicando Build/Windows e o instalador como artefatos.

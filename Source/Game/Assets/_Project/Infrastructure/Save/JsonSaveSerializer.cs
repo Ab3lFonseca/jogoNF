@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Game.Core.Save;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
+using Newtonsoft.Json.Linq;
+
+namespace Game.Infrastructure.Save
+{
+    /// <summary>
+    /// Converte <see cref="SaveGame"/> de e para JSON, aplicando as migrações de esquema
+    /// em sequência (v1 → v2 → …). Sem TypeNameHandling, para que um arquivo de save
+    /// adulterado não instancie tipos arbitrários.
+    /// </summary>
+    public sealed class JsonSaveSerializer
+    {
+        private static readonly JsonSerializerSettings Settings = new JsonSerializerSettings
+        {
+            Formatting = Formatting.Indented,
+            TypeNameHandling = TypeNameHandling.None,
+            MissingMemberHandling = MissingMemberHandling.Ignore,
+            NullValueHandling = NullValueHandling.Include,
+            Culture = CultureInfo.InvariantCulture,
+            FloatFormatHandling = FloatFormatHandling.String,
+            Converters = { new StringEnumConverter() },
+        };
+
+        /// <summary>Migração de um esquema N para N+1, sobre o JSON bruto.</summary>
+        public delegate void Migration(JObject root);
+
+        private readonly Dictionary<int, Migration> _migrations = new Dictionary<int, Migration>();
+
+        /// <summary>Registra a migração que leva o esquema <paramref name="fromVersion"/> a fromVersion + 1.</summary>
+        public void RegisterMigration(int fromVersion, Migration migration)
+        {
+            if (fromVersion < 1 || fromVersion >= SaveGame.CurrentSchemaVersion)
+                throw new ArgumentOutOfRangeException(nameof(fromVersion));
+            _migrations[fromVersion] = migration ?? throw new ArgumentNullException(nameof(migration));
+        }
+
+        public string Serialize(SaveGame save)
+        {
+            if (save == null) throw new ArgumentNullException(nameof(save));
+            if (save.State == null) throw new ArgumentException("SaveGame sem estado.", nameof(save));
+            save.SchemaVersion = SaveGame.CurrentSchemaVersion;
+            return JsonConvert.SerializeObject(save, Settings);
+        }
+
+        public SaveGame Deserialize(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) throw new SaveFormatException("Arquivo de save vazio.");
+
+            JObject root;
+            try
+            {
+                root = JObject.Parse(json);
+            }
+            catch (JsonException ex)
+            {
+                throw new SaveFormatException("Arquivo de save corrompido (JSON inválido).", ex);
+            }
+
+            var versionToken = root["SchemaVersion"];
+            if (versionToken == null || versionToken.Type != JTokenType.Integer)
+                throw new SaveFormatException("Save sem SchemaVersion.");
+
+            int version = versionToken.Value<int>();
+            if (version > SaveGame.CurrentSchemaVersion)
+                throw new SaveFormatException($"Save gravado por uma versão mais nova do jogo (esquema {version}, suportado até {SaveGame.CurrentSchemaVersion}).");
+            if (version < 1) throw new SaveFormatException($"SchemaVersion inválido: {version}.");
+
+            while (version < SaveGame.CurrentSchemaVersion)
+            {
+                if (!_migrations.TryGetValue(version, out var migrate))
+                    throw new SaveFormatException($"Sem migração registrada do esquema {version} para {version + 1}.");
+                migrate(root);
+                version++;
+                root["SchemaVersion"] = version;
+            }
+
+            SaveGame save;
+            try
+            {
+                save = root.ToObject<SaveGame>(JsonSerializer.Create(Settings));
+            }
+            catch (JsonException ex)
+            {
+                throw new SaveFormatException("Conteúdo do save incompatível com o formato atual.", ex);
+            }
+
+            Validate(save);
+            return save;
+        }
+
+        private static void Validate(SaveGame save)
+        {
+            if (save?.State == null) throw new SaveFormatException("Save sem estado de jogo.");
+            var s = save.State;
+            if (s.NowMinutes < 0) throw new SaveFormatException("Tempo de jogo negativo.");
+            if (s.RngState == 0) throw new SaveFormatException("Estado do gerador aleatório inválido.");
+            if (s.Employees == null || s.Tasks == null || s.Clients == null || s.Product == null)
+                throw new SaveFormatException("Coleções obrigatórias ausentes no save.");
+            if (s.Reputation < 0 || s.Reputation > 100) throw new SaveFormatException("Reputação fora de 0–100.");
+        }
+    }
+}

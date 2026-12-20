@@ -1,0 +1,29 @@
+using System;
+using Game.Core.State;
+
+namespace Game.Core.Save
+{
+    /// <summary>
+    /// Envelope do arquivo de save. <see cref="SchemaVersion"/> muda sempre que o formato
+    /// de <see cref="GameState"/> muda de forma incompatível, e cada mudança exige uma migração
+    /// registrada no serializador (camada Infrastructure).
+    /// </summary>
+    [Serializable]
+    public sealed class SaveGame
+    {
+        public const int CurrentSchemaVersion = 1;
+
+        public int SchemaVersion = CurrentSchemaVersion;
+        /// <summary>Versão do jogo que gravou o arquivo (diagnóstico; não usada para compatibilidade).</summary>
+        public string GameVersion = string.Empty;
+        /// <summary>Momento real da gravação, em UTC, formato ISO 8601.</summary>
+        public string SavedAtUtc = string.Empty;
+        public GameState State;
+    }
+
+    public sealed class SaveFormatException : Exception
+    {
+        public SaveFormatException(string message) : base(message) { }
+        public SaveFormatException(string message, Exception inner) : base(message, inner) { }
+    }
+}

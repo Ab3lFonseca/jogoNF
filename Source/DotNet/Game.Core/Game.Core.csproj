@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compila o núcleo fora da Unity, para testes rápidos e CI barata.
+    O código-fonte é o mesmo que a Unity importa (Assets/_Project/Core): não duplicar arquivos aqui.
+    netstandard2.1 + C# 9 = o mesmo perfil de API e linguagem da Unity 6.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RootNamespace>Game.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Game\Assets\_Project\Core\**\*.cs" />
+  </ItemGroup>
+</Project>

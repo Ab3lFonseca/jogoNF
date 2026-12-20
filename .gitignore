@@ -1,0 +1,43 @@
+# ---- Unity (projeto em Source/Game) ----
+Source/Game/[Ll]ibrary/
+Source/Game/[Tt]emp/
+Source/Game/[Oo]bj/
+Source/Game/[Bb]uild/
+Source/Game/[Bb]uilds/
+Source/Game/[Ll]ogs/
+Source/Game/[Uu]ser[Ss]ettings/
+Source/Game/[Mm]emoryCaptures/
+Source/Game/[Rr]ecordings/
+Source/Game/*.csproj
+Source/Game/*.sln
+Source/Game/*.slnx
+Source/Game/*.user
+Source/Game/*.pidb
+Source/Game/*.booproj
+Source/Game/*.svd
+Source/Game/*.pdb
+Source/Game/*.mdb
+Source/Game/*.opendb
+Source/Game/*.VC.db
+Source/Game/.vs/
+Source/Game/.vscode/
+Source/Game/.idea/
+Source/Game/sysinfo.txt
+Source/Game/crashlytics-build.properties
+Source/Game/Assets/StreamingAssets/build_info.json
+Source/Game/Assets/StreamingAssets/build_info.json.meta
+
+# ---- Projetos .NET (núcleo fora da Unity) ----
+Source/DotNet/**/bin/
+Source/DotNet/**/obj/
+Source/DotNet/TestResults/
+
+# ---- Saídas de build e instalador (geradas por Scripts/) ----
+Build/
+Installer/Output/
+Logs/
+
+# ---- SO / editores ----
+.DS_Store
+Thumbs.db
+*.swp

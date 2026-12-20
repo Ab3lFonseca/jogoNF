@@ -1,0 +1,81 @@
+# Arquitetura
+
+> Versão 0.1 · Fase 0. Mudanças de arquitetura entram aqui, com a justificativa.
+
+## 1. Princípios
+
+1. **O núcleo de simulação é C# puro.** O assembly `Game.Core` não referencia `UnityEngine`, e o compilador garante isso via assembly definition (`noEngineReferences: true`).
+   - **Por quê:** testável sem a engine, determinístico, rápido para rodar anos de jogo em testes de balanceamento e portável caso a engine mude.
+2. **A apresentação só observa e comanda.** A Unity lê estado e eventos do núcleo e envia comandos. Ela nunca altera o estado diretamente.
+3. **Data-driven.** Cargos, móveis, tecnologias, eventos, documentos fiscais e perfis de cliente são *definições* (dados), não código.
+4. **O save contém só o estado do núcleo**, em DTOs versionados. O mundo 3D é reconstruído a partir dele.
+5. **Sem singletons globais.** As dependências são compostas numa raiz (VContainer na camada Unity).
+
+## 2. Camadas e assemblies
+
+```
+Game.Presentation (Unity)  ──► Game.Application ──► Game.Core
+Game.Infrastructure (Unity/IO) ──► Game.Application ──► Game.Core
+Game.Core.Tests ──► Game.Core          (EditMode, NUnit)
+Game.PlayMode.Tests ──► todos           (PlayMode)
+```
+
+| Assembly | Conteúdo | Referencia Unity? |
+|---|---|---|
+| `Game.Core` | Kernel (relógio, eventos, comandos, RNG, IDs) + sistemas de simulação | **Não** |
+| `Game.Application` | Casos de uso, queries, composição dos sistemas | Não |
+| `Game.Infrastructure` | Save em disco, config, localização, build info | Sim |
+| `Game.Presentation` | Mundo, personagens, câmera, construção, interface (ViewModels) | Sim |
+| `Game.Bootstrap` | Composição raiz, cena de boot, smoke test | Sim |
+
+## 3. Kernel do núcleo
+
+- **`SimulationClock`**: passo fixo de 1 minuto de jogo. A velocidade (pausa, 1×, 2×, 4×) vem de fora. Calendário próprio (dia, mês, ano), independente de `DateTime`.
+- **`ISimulationSystem`**: `void Tick(in TickContext ctx)`. Ordem explícita e fixa, registrada na composição.
+- **`EventBus`**: eventos de domínio tipados (`struct`), publicados durante o tick e entregues **ao fim do tick**. Isso evita reentrância e ordem implícita.
+- **`CommandBus`**: comandos do jogador validados antes de aplicar. Retornam `CommandResult` com erro tipado (nada de exceção para fluxo normal).
+- **`DeterministicRandom`**: RNG semeado (xorshift ou PCG) salvo no save, o que torna bugs e balanceamento reproduzíveis.
+- **`Money`**: valor em **centavos (`long`)**. Nunca `float` para dinheiro.
+
+## 4. Comunicação entre sistemas
+
+| Necessidade | Mecanismo | Exemplo |
+|---|---|---|
+| Jogador age | Comando | `HireCandidate`, `AcceptContract`, `SetTaskPriority` |
+| Sistema reage a fato ocorrido | Evento de domínio | Suporte reage a `ReleaseShipped`; Reputação reage a `SlaBreached` |
+| Consulta síncrona entre sistemas | Interface de leitura | Financeiro consulta `IPayrollSource` |
+| Interface exibe | Query + evento | ViewModel assina `CashChanged` |
+
+**Fluxo da Nota Técnica (exemplo):**
+`RegulationSystem` publica `RegulationAnnounced` → `ProjectSystem` cria épico obrigatório →
+`DevelopmentSystem` consome horas de trabalho → na vigência, `RegulationSystem` publica
+`RegulationEffective` → `ClientSystem` marca clientes sem a versão como "rejeitando" →
+`SupportSystem` gera chamados → `ReputationSystem` e `ContractSystem` (churn) → `FinanceSystem`.
+
+## 5. IA dos funcionários (duas camadas)
+
+1. **Decisão (núcleo):** Utility AI escolhe a próxima atividade (trabalhar na tarefa X, atender chamado, café, banheiro, reunião, ir embora) com base em necessidades (energia, foco, moral), prioridades do departamento, habilidades e personalidade.
+2. **Execução (apresentação):** máquina de estados por atividade (deslocar → reservar objeto → usar → liberar), com NavMesh e reserva de "smart objects" (mesa, cadeira, cafeteira).
+
+O núcleo simula o progresso mesmo sem a apresentação. A posição 3D é cosmética, exceto pela ocupação de objetos, que o núcleo controla.
+
+## 6. Save/load
+
+- Arquivo JSON (System.Text.Json se estiver disponível no runtime da Unity; senão, `Newtonsoft.Json` via pacote oficial `com.unity.nuget.newtonsoft-json`) com `schemaVersion`.
+- Migrações encadeadas `v1 → v2 → …`, testadas com saves de fixture.
+- Escrita atômica: grava `arquivo.tmp`, valida e renomeia. Mantém um `.bak` do save anterior.
+- Local: `Application.persistentDataPath/saves/` (nunca na pasta de instalação).
+
+## 7. Build e entrega
+
+- Windows 64 bits, backend **IL2CPP** nas builds de release e Mono nas builds de desenvolvimento.
+- `Scripts/Build-Windows.ps1` chama a Unity em batchmode com o método `Game.Editor.Build.BuildPipelineCli.BuildWindows`.
+- Versão: arquivo `VERSION` (SemVer) + hash curto do git + data UTC, gravados em `PlayerSettings.bundleVersion` e em `StreamingAssets/build_info.json`.
+- **Smoke test:** o executável aceita `--smoke-test`. Ele cria uma campanha, avança dias, salva, carrega, compara o estado, grava um relatório e sai com código 0 (sucesso) ou ≠ 0 (falha).
+- Instalador: Inno Setup (`Installer/setup.iss`).
+
+## 8. O que **não** vamos usar (por enquanto) e por quê
+
+- **DOTS/ECS:** a escala esperada (≤ 400 NPCs) não justifica a complexidade. O gargalo real será animação e skinning.
+- **ScriptableObject como event bus global:** acoplamento invisível que não escala.
+- **Unity AI / MCP oficial:** exige assinatura paga. O plugin oficial de skills cobre o necessário.
