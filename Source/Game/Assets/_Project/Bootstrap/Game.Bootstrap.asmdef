@@ -3,7 +3,8 @@
     "rootNamespace": "Game.Bootstrap",
     "references": [
         "Game.Core",
-        "Game.Infrastructure"
+        "Game.Infrastructure",
+        "Unity.AI.Navigation"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -19,6 +19,7 @@ namespace Game.Editor.Bootstrap
         {
             "com.unity.nuget.newtonsoft-json",
             "com.unity.test-framework",
+            "com.unity.ai.navigation",
         };
 
         private static readonly string[] PackagesToRemove = { };

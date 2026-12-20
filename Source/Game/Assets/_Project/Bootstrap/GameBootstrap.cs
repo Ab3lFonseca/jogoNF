@@ -34,6 +34,18 @@ namespace Game.Bootstrap
                 return;
             }
 
+            if (HasArg("--stress-test"))
+            {
+                var runner = gameObject.AddComponent<StressTestRunner>();
+                runner.Configure(
+                    GetArgValue("--stress-report"),
+                    ParseInt(GetArgValue("--stress-agents"), 300),
+                    ParseFloat(GetArgValue("--stress-warmup"), 5f),
+                    ParseFloat(GetArgValue("--stress-duration"), 30f),
+                    ParseFloat(GetArgValue("--stress-min-fps"), 0f));
+                return; // sem menu: _session fica nulo e OnGUI/Update não fazem nada
+            }
+
             _session = new GameSession(GameSession.DefaultSaveDirectory, _buildInfo.version, new UnitySimulationLogger());
         }
 
@@ -146,6 +158,21 @@ namespace Game.Bootstrap
         {
             if (type == LogType.Exception) _status = "Erro inesperado (ver Player.log): " + condition;
         }
+
+        private static bool HasArg(string name) => Array.IndexOf(Environment.GetCommandLineArgs(), name) >= 0;
+
+        private static string GetArgValue(string name)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, name);
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        }
+
+        private static int ParseInt(string value, int fallback) =>
+            int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
+
+        private static float ParseFloat(string value, float fallback) =>
+            float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : fallback;
 
         private static bool TryGetSmokeTestArgs(out string reportPath)
         {

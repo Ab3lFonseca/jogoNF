@@ -87,3 +87,8 @@ Detalhamento por nó: `Progressao.md` (a escrever na Fase 1).
 
 **Critério de saída da Fase 0:** os testes do núcleo passam, a build Windows é gerada por script, o smoke
 test do executável passa fora do editor e o resultado do stress test fica documentado.
+
+**Estado (2026-12-20): critérios atendidos em Development (Mono).** 30/30 testes no .NET e no EditMode.
+Build e instalador gerados por script. Smoke test aprovado no executável e no jogo instalado. Stress test
+documentado em `StressTest.md`. Ficam para o início da Fase 1: build Release (IL2CPP), migração para URP,
+job da Unity no CI e meta de FPS no hardware-alvo.

@@ -76,8 +76,18 @@ Saídas: `Build/Windows/` (pasta completa do jogo: distribua a pasta, não só o
 >
 > Ao commitar, todo arquivo novo em `Assets/` vai junto com o seu `.meta`.
 
+## Stress test (navegação)
+
+```powershell
+.\Scripts\Run-StressTest.ps1                 # 300 agentes no executável já compilado
+.\Scripts\Run-StressTest.ps1 -Agents 1000 -MinFps 60
+```
+
+Resultados e limitações: [Documentation/StressTest.md](Documentation/StressTest.md).
+
 ## Documentação
 
 - [GDD](Documentation/GDD.md)
 - [Arquitetura](Documentation/Arquitetura.md)
 - [Decisões](Documentation/Decisoes.md)
+- [Stress test](Documentation/StressTest.md)

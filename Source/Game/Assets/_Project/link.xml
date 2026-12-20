@@ -1,0 +1,5 @@
+<!-- Impede o stripping de código (IL2CPP) de remover tipos criados só via AddComponent em runtime. -->
+<linker>
+  <assembly fullname="Unity.AI.Navigation" preserve="all" />
+  <assembly fullname="Game.Bootstrap" preserve="all" />
+</linker>
