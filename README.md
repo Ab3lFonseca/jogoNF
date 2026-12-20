@@ -61,9 +61,20 @@ dotnet test Source/DotNet/Game.sln --filter "FullyQualifiedName~BalanceHarness" 
 Saídas: `Build/Windows/` (pasta completa do jogo: distribua a pasta, não só o `.exe`),
 `Installer/Output/`, logs e manifesto com SHA-256 em `Logs/build-<data>/`.
 
-> Estado: o script e o instalador estão prontos e validados até onde dá sem a Unity. A etapa de
-> build Unity depende do projeto Unity e das classes `BuildPipelineCli` e de smoke test, que entram
-> assim que o Editor estiver instalado.
+> Estado (0.1.0, Unity 6000.7.1f1): o pipeline completo roda em `-Configuration Development` (Mono).
+> Já foram verificados, fora do editor, a build, o smoke test do executável, o instalador, o jogo
+> instalado (smoke test e abertura com janela) e a desinstalação. `Release` exige IL2CPP: instale o
+> módulo *Windows Build Support (IL2CPP)* no Unity Hub e a carga *Desenvolvimento para desktop com
+> C++* no Visual Studio.
+>
+> Testes do núcleo dentro da Unity (EditMode), em batchmode:
+> `Unity.exe -batchmode -nographics -projectPath Source/Game -runTests -testPlatform EditMode -testResults Logs/editmode.xml`
+>
+> Instalar ou atualizar pacotes: edite a lista em `Assets/_Project/Editor/Bootstrap/PackageInstaller.cs`
+> e rode `Unity.exe -batchmode -projectPath Source/Game -executeMethod Game.Editor.Bootstrap.PackageInstaller.Install`
+> (sem `-quit`). Não edite `Packages/manifest.json` à mão.
+>
+> Ao commitar, todo arquivo novo em `Assets/` vai junto com o seu `.meta`.
 
 ## Documentação
 

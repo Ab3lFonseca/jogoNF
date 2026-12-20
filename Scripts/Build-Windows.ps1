@@ -82,7 +82,7 @@ function Get-BuildIdentity {
         finally { $ErrorActionPreference = $previous }
     }
 
-    $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd.HHmm')
+    $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd.HHmmss')
     $suffix = if ($dirty) { '.dirty' } else { '' }
     [pscustomobject]@{
         Version = $version
@@ -181,7 +181,7 @@ function Test-BuildOutput($Identity, [string]$LogDir) {
     $runtimeOk = (Test-Path (Join-Path $OutputDir 'GameAssembly.dll')) -or (Test-Path (Join-Path $OutputDir 'MonoBleedingEdge'))
     if (-not $runtimeOk) { Fail 40 'Runtime ausente: nem GameAssembly.dll (IL2CPP) nem MonoBleedingEdge (Mono).' }
 
-    $info = Get-Content (Join-Path $data 'StreamingAssets\build_info.json') -Raw | ConvertFrom-Json
+    $info = Get-Content (Join-Path $data 'StreamingAssets\build_info.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($info.buildId -ne $Identity.BuildId) { Fail 40 "build_info.json tem buildId '$($info.buildId)', esperado '$($Identity.BuildId)'." }
 
     # Pastas de diagnóstico que a Unity gera e que NÃO devem ir para o jogador.
@@ -218,20 +218,26 @@ function Invoke-SmokeTest([string]$LogDir) {
     $playerLog = Join-Path $LogDir 'player-smoke.log'
     $playerArgs = @('-batchmode', '-nographics', '--smoke-test', '--smoke-report', "`"$report`"", '-logFile', "`"$playerLog`"")
 
-    $proc = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru -NoNewWindow
+    $stdout = Join-Path $LogDir 'player-smoke-stdout.log'
+    $stderr = Join-Path $LogDir 'player-smoke-stderr.log'
+    $proc = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru -NoNewWindow `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    # Sem ler Handle logo após o início, Process.ExitCode volta vazio no PowerShell 5.1.
+    $null = $proc.Handle
     if (-not $proc.WaitForExit($SmokeTestTimeoutSeconds * 1000)) {
         try { $proc.Kill() } catch { }
         Fail 50 "Smoke test excedeu $SmokeTestTimeoutSeconds s e foi encerrado. Log do jogo: $playerLog"
     }
+    $proc.WaitForExit()  # garante a coleta do código de saída
     if ($proc.ExitCode -ne 0) { Fail 50 "Smoke test terminou com código $($proc.ExitCode). Relatório: $report · Log: $playerLog" }
     if (-not (Test-Path $report)) { Fail 50 "Smoke test não gerou relatório em $report." }
 
-    $result = Get-Content $report -Raw | ConvertFrom-Json
+    $result = Get-Content $report -Raw -Encoding UTF8 | ConvertFrom-Json
     if (-not $result.passed) { Fail 50 "Smoke test reprovado: $($result.failure). Relatório: $report" }
 
     $errors = @()
     if (Test-Path $playerLog) {
-        $errors = Select-String -Path $playerLog -Pattern 'Exception|\[Error\]|NullReference|Missing' -SimpleMatch:$false
+        $errors = @(Select-String -Path $playerLog -Pattern 'Exception|\[Error\]|NullReference|Missing' -SimpleMatch:$false)
     }
     if ($errors.Count -gt 0) {
         Write-Warning ("Smoke test passou, mas o log do jogo tem {0} linha(s) suspeita(s). Revise: {1}" -f $errors.Count, $playerLog)
