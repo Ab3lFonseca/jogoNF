@@ -1,0 +1,393 @@
+﻿using System;
+using System.Collections.Generic;
+using Game.Core;
+using Game.Core.Events;
+using Game.Core.Kernel;
+using Game.Core.State;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.UIElements;
+
+namespace Game.Bootstrap.Presentation
+{
+    /// <summary>
+    /// Laço do jogo jogável: relógio (pausa/1×/2×/4×), mundo 3D, HUD, menus, salvamento.
+    /// A simulação continua sendo a única fonte de verdade; esta classe só a avança e a desenha.
+    /// </summary>
+    public sealed class GameController : MonoBehaviour
+    {
+        public const string Slot = "slot1";
+
+        /// <summary>Minutos de jogo por segundo real: pausa, 1×, 2×, 4×.</summary>
+        private static readonly int[] SpeedMinutesPerSecond = { 0, 60, 240, 960 };
+        /// <summary>Noites e fins de semana passam mais rápido: não há o que ver.</summary>
+        private const int OffHoursMultiplier = 6;
+        /// <summary>Teto por quadro, contra espiral após um travamento longo (ex.: janela arrastada).</summary>
+        private const long MaxMinutesPerFrame = 6 * 60;
+
+        private GameSession _session;
+        private BuildInfo _build;
+        private GameHud _hud;
+        private CameraRig _rig;
+        private EmployeeDirector _employees;
+        private Transform _officeRoot;
+        private OfficeLayout _layout;
+        private readonly List<IDisposable> _subscriptions = new List<IDisposable>();
+        private readonly List<MonthClosed> _monthHistory = new List<MonthClosed>();
+        private int _speedIndex = 1;
+        private int _speedBeforePause = 1;
+        private double _minuteAccumulator;
+        private bool _pauseMenuOpen;
+        private bool _gameOverShown;
+        private bool _autosavePending;
+        private bool _officeDirty;
+
+        public Simulation Simulation => _session?.Simulation;
+        public int SpeedIndex => _speedIndex;
+        public IReadOnlyList<MonthClosed> MonthHistory => _monthHistory;
+        public GameHud Hud => _hud;
+        public OfficeLayout Layout => _layout;
+        public EmployeeDirector Employees => _employees;
+        public bool HasSave => _session != null && _session.HasSave(Slot);
+        /// <summary>Teste automatizado: desliga autosave e salvamento ao sair (usa slot próprio).</summary>
+        public string SlotName { get; set; } = Slot;
+
+        public void Init(BuildInfo build)
+        {
+            _build = build ?? throw new ArgumentNullException(nameof(build));
+            _session = new GameSession(GameSession.DefaultSaveDirectory, build.version, new UnitySimulationLogger());
+
+            var doc = gameObject.AddComponent<UIDocument>();
+            doc.panelSettings = Resources.Load<PanelSettings>("UI/GamePanelSettings")
+                ?? throw new InvalidOperationException("PanelSettings ausente: Resources/UI/GamePanelSettings");
+            _hud = new GameHud(this, doc.rootVisualElement);
+
+            var world = new GameObject("World").transform;
+            _officeRoot = new GameObject("Office").transform;
+            _officeRoot.SetParent(world, false);
+            _employees = new GameObject("Employees").AddComponent<EmployeeDirector>();
+            _employees.transform.SetParent(world, false);
+            _rig = new GameObject("CameraRig").AddComponent<CameraRig>();
+            _rig.Init();
+            _rig.IsPointerOverUi = () => _hud.IsPointerOverUi() || _hud.IsOverlayOpen;
+            SetupLighting();
+
+            ShowMainMenu();
+        }
+
+        // ---------- ações do jogador ----------
+
+        public void NewGame(string company, string founder)
+        {
+            company = string.IsNullOrWhiteSpace(company) ? "Minha Software House" : company.Trim();
+            founder = string.IsNullOrWhiteSpace(founder) ? "Fundador" : founder.Trim();
+            if (!Attempt(() => _session.NewCampaign((ulong)DateTime.UtcNow.Ticks, company, founder), "Nova campanha")) return;
+            _monthHistory.Clear();
+            BindSimulation();
+            _hud.Toast("Bem-vindo! Termine o MVP do emissor no Backlog para começar a vender.", "good");
+        }
+
+        public void ContinueGame()
+        {
+            if (!HasSaveInSlot()) { _hud.Toast("Nenhum jogo salvo encontrado.", "bad"); return; }
+            if (!Attempt(() => _session.Load(SlotName), "Carregar")) return;
+            _monthHistory.Clear();
+            BindSimulation();
+            _hud.Toast("Jogo carregado.", "good");
+        }
+
+        public void SaveGame()
+        {
+            if (Simulation == null || Simulation.IsGameOver) return;
+            if (Attempt(() => _session.Save(SlotName), "Salvar")) _hud.Toast("Jogo salvo.", "good");
+        }
+
+        public void ReturnToMenu(bool save)
+        {
+            if (save && Simulation != null && !Simulation.IsGameOver) Attempt(() => _session.Save(SlotName), "Salvar");
+            Unsubscribe();
+            _session = new GameSession(GameSession.DefaultSaveDirectory, _build.version, new UnitySimulationLogger());
+            ShowMainMenu();
+        }
+
+        public void QuitGame()
+        {
+            if (Simulation != null && !Simulation.IsGameOver) Attempt(() => _session.Save(SlotName), "Salvar");
+            Debug.Log("[Game] Encerrando pelo menu.");
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit(0);
+#endif
+        }
+
+        public void SetSpeed(int index)
+        {
+            _speedIndex = Mathf.Clamp(index, 0, SpeedMinutesPerSecond.Length - 1);
+            if (_speedIndex > 0) _speedBeforePause = _speedIndex;
+        }
+
+        public void TogglePauseMenu()
+        {
+            if (Simulation == null || _gameOverShown) return;
+            _pauseMenuOpen = !_pauseMenuOpen;
+            if (_pauseMenuOpen)
+            {
+                _speedBeforePause = _speedIndex > 0 ? _speedIndex : _speedBeforePause;
+                _speedIndex = 0;
+                _hud.ShowPauseMenu(HasSaveInSlot());
+            }
+            else
+            {
+                _hud.CloseOverlay();
+                _speedIndex = _speedBeforePause;
+            }
+        }
+
+        /// <summary>Executa um comando da simulação e mostra o erro ao jogador, se houver.</summary>
+        public bool Run(Func<CommandResult> command)
+        {
+            CommandResult result;
+            try
+            {
+                result = command();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[Game] Comando falhou: {ex}");
+                _hud.Toast("Erro inesperado: " + ex.Message, "bad");
+                return false;
+            }
+            if (!result.Success) _hud.Toast(ErrorMessage(result.ErrorCode), "bad");
+            return result.Success;
+        }
+
+        public void Select(EmployeeAvatar avatar) => _hud.Select(avatar);
+
+        // ---------- laço ----------
+
+        private void Update()
+        {
+            HandleKeys();
+            AdvanceClock();
+            if (_officeDirty) RebuildOffice();
+            if (_autosavePending)
+            {
+                _autosavePending = false;
+                if (SlotName == Slot && Simulation != null && !Simulation.IsGameOver) Attempt(() => _session.Save(SlotName), "Salvamento automático");
+            }
+            if (Simulation != null && Simulation.IsGameOver && !_gameOverShown)
+            {
+                _gameOverShown = true;
+                _speedIndex = 0;
+                _hud.ShowGameOver(Simulation.State, HasSaveInSlot());
+            }
+            HandleClick();
+            UpdateWhiteboard();
+            _hud.Tick();
+        }
+
+        private void OnApplicationQuit()
+        {
+            if (SlotName == Slot && Simulation != null && !Simulation.IsGameOver)
+            {
+                try { _session.Save(SlotName); }
+                catch (Exception ex) { Debug.LogError($"[Game] Falha ao salvar na saída: {ex}"); }
+            }
+        }
+
+        private void OnDestroy() => Unsubscribe();
+
+        private void HandleKeys()
+        {
+            if (Simulation == null) return;
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                if (_gameOverShown) return;
+                if (!_pauseMenuOpen && _hud.OpenPanel != HudPanel.None) _hud.Open(HudPanel.None);
+                else TogglePauseMenu();
+            }
+            if (_pauseMenuOpen || _gameOverShown) return;
+            if (Input.GetKeyDown(KeyCode.Space)) SetSpeed(_speedIndex == 0 ? _speedBeforePause : 0);
+            if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) SetSpeed(1);
+            if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) SetSpeed(2);
+            if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) SetSpeed(3);
+            if (Input.GetKeyDown(KeyCode.F5)) SaveGame();
+        }
+
+        private void AdvanceClock()
+        {
+            var sim = Simulation;
+            if (sim == null || sim.IsGameOver || _speedIndex == 0) return;
+            var now = sim.Now;
+            bool offHours = now.IsWeekend || now.Hour < sim.Config.WorkStartHour || now.Hour >= sim.Config.WorkEndHour;
+            _minuteAccumulator += SpeedMinutesPerSecond[_speedIndex] * (offHours ? OffHoursMultiplier : 1) * Time.unscaledDeltaTime;
+            long minutes = Math.Min((long)_minuteAccumulator, MaxMinutesPerFrame);
+            if (minutes <= 0) return;
+            _minuteAccumulator = Math.Min(_minuteAccumulator - minutes, 1.0);
+            try
+            {
+                sim.Advance(minutes);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[Game] Falha na simulação: {ex}");
+                _speedIndex = 0;
+                _hud.Toast("Erro na simulação; o jogo foi pausado. Detalhes no Player.log.", "bad");
+            }
+        }
+
+        private void HandleClick()
+        {
+            if (Simulation == null || _pauseMenuOpen || _gameOverShown || !Input.GetMouseButtonDown(0)) return;
+            if (_hud.IsPointerOverUi()) return;
+            _hud.Select(_rig.TryPick(Input.mousePosition, out EmployeeAvatar avatar) ? avatar : null);
+        }
+
+        private void UpdateWhiteboard()
+        {
+            if (_layout?.Whiteboard == null || Simulation == null) return;
+            var s = Simulation.State;
+            TechnicalNoteState next = null;
+            foreach (var n in s.TechnicalNotes)
+            {
+                if (n.Status != TechnicalNoteStatus.Pending && n.Status != TechnicalNoteStatus.Overdue) continue;
+                if (next == null || n.EffectiveAtMinutes < next.EffectiveAtMinutes) next = n;
+            }
+            string text;
+            if (next == null)
+                text = s.Product.IsMarketReady ? $"Emissor v{s.Product.Version}\nSem NT pendente :)" : "META: lançar o MVP\ndo emissor de NF-e!";
+            else
+                text = $"NT {next.Code}\nVigência {Texts.Date(new GameTime(next.EffectiveAtMinutes))}" + (next.Status == TechnicalNoteStatus.Overdue ? "\nVENCIDA!" : string.Empty);
+            if (_layout.Whiteboard.text != text) _layout.Whiteboard.text = text;
+        }
+
+        // ---------- ligação com a simulação ----------
+
+        private void BindSimulation()
+        {
+            Unsubscribe();
+            var sim = Simulation;
+            _pauseMenuOpen = false;
+            _gameOverShown = false;
+            _speedIndex = 1;
+            _speedBeforePause = 1;
+            _minuteAccumulator = 0;
+
+            var bus = sim.Events;
+            _subscriptions.Add(bus.Subscribe<ClientSigned>(e => _hud.Toast($"Novo cliente: {Texts.Money(e.MonthlyFee, false)}/mês", "good", "client.signed")));
+            _subscriptions.Add(bus.Subscribe<ClientChurned>(e => _hud.Toast($"{e.ClientName} cancelou (satisfação {e.Satisfaction:0})", "bad", "client.churned")));
+            _subscriptions.Add(bus.Subscribe<TechnicalNotePublished>(e => _hud.Toast($"SEFAZ publicou a NT {e.Code}: vigência em {Texts.Date(e.EffectiveAt)}. Já está no Backlog.", "fiscal")));
+            _subscriptions.Add(bus.Subscribe<TechnicalNoteDelivered>(e => _hud.Toast($"NT {e.Code} entregue{(e.Late ? " com atraso" : " no prazo")}.", e.Late ? "fiscal" : "good")));
+            _subscriptions.Add(bus.Subscribe<TechnicalNoteMissed>(e => _hud.Toast($"NT {e.Code} entrou em vigência sem entrega: notas dos clientes sendo rejeitadas!", "bad")));
+            _subscriptions.Add(bus.Subscribe<FeatureReleased>(e => _hud.Toast($"Lançado: {Texts.Name(e.FeatureId)} (v{e.ProductVersion})", "good")));
+            _subscriptions.Add(bus.Subscribe<ProductBecameMarketReady>(e => _hud.Toast("O emissor está no mercado! Os primeiros clientes já podem assinar.", "good")));
+            _subscriptions.Add(bus.Subscribe<EmployeeHired>(e => _hud.Toast($"{e.Name} entrou para a equipe (habilidade {e.Skill}).", "good")));
+            _subscriptions.Add(bus.Subscribe<EmployeeFired>(e => _hud.Toast($"{e.Name} saiu da equipe. Rescisão: {Texts.Money(e.Severance, false)}.", "bad")));
+            _subscriptions.Add(bus.Subscribe<CandidatesRefreshed>(e => _hud.Toast($"{e.Count} novos currículos na aba Equipe.", null, "candidates")));
+            _subscriptions.Add(bus.Subscribe<OfficeUpgraded>(e =>
+            {
+                _hud.Toast($"Mudança concluída: {Texts.Office(e.TierId)}.", "good");
+                _officeDirty = true;
+            }));
+            _subscriptions.Add(bus.Subscribe<MonthClosed>(e =>
+            {
+                _monthHistory.Add(e);
+                long net = e.Revenue.Cents - e.Expenses.Cents;
+                _hud.Toast($"Fechamento de {Texts.MonthYear(e.Year, e.Month)}: resultado {Texts.Money(net, false)}.", net >= 0 ? "good" : "bad");
+                _autosavePending = true;
+            }));
+
+            _hud.CloseOverlay();
+            _hud.OnSimulationBound();
+            _hud.SetHudVisible(true);
+            _officeDirty = false;
+            RebuildOffice();
+            _employees.Bind(sim, _layout);
+        }
+
+        private void RebuildOffice()
+        {
+            _officeDirty = false;
+            var sim = Simulation;
+            string name = sim != null ? sim.State.CompanyName : "Fiscal Tycoon";
+            int tier = sim != null ? sim.State.OfficeTier : 0;
+            int capacity = sim != null ? sim.OfficeCapacity : 2;
+            _layout = OfficeBuilder.Build(_officeRoot, tier, capacity, name);
+            _rig.Frame(_layout.Bounds);
+            _employees.Relayout(_layout);
+        }
+
+        private void ShowMainMenu()
+        {
+            _pauseMenuOpen = false;
+            _gameOverShown = false;
+            _speedIndex = 0;
+            _monthHistory.Clear();
+            _employees.Bind(null, null);
+            RebuildOffice();
+            _hud.ShowMainMenu(HasSaveInSlot(), $"v{_build.version} · build {_build.buildId}");
+        }
+
+        private void Unsubscribe()
+        {
+            foreach (var s in _subscriptions) s.Dispose();
+            _subscriptions.Clear();
+        }
+
+        private bool HasSaveInSlot() => _session != null && _session.HasSave(SlotName);
+
+        private bool Attempt(Action action, string what)
+        {
+            try
+            {
+                action();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[Game] {what} falhou: {ex}");
+                _hud.Toast($"{what} falhou: {ex.Message}", "bad");
+                return false;
+            }
+        }
+
+        private static string ErrorMessage(string code)
+        {
+            switch (code)
+            {
+                case "game.over": return "A empresa faliu.";
+                case "candidate.not_found": return "Esse candidato não está mais disponível.";
+                case "office.full": return "Escritório lotado: mude para um espaço maior.";
+                case "cash.insufficient": return "Caixa insuficiente.";
+                case "employee.not_found": return "Funcionário não encontrado.";
+                case "employee.is_founder": return "O fundador não pode ser demitido.";
+                case "office.max_tier": return "Você já está no maior escritório.";
+                case "task.not_found": return "Tarefa não encontrada.";
+                case "task.invalid_priority": return "A prioridade vai de P0 a P5.";
+                case "task.already_done": return "Essa tarefa já foi concluída.";
+                default: return "Ação não permitida (" + code + ").";
+            }
+        }
+
+        private static void SetupLighting()
+        {
+            var sun = FindAnyObjectByType<Light>();
+            if (sun == null || sun.type != LightType.Directional)
+            {
+                sun = new GameObject("Sun").AddComponent<Light>();
+                sun.type = LightType.Directional;
+            }
+            sun.transform.rotation = Quaternion.Euler(52f, -35f, 0f);
+            sun.color = new Color(1f, 0.96f, 0.88f);
+            sun.intensity = 1.25f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.75f;
+
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.66f, 0.70f, 0.78f);
+            RenderSettings.ambientEquatorColor = new Color(0.50f, 0.49f, 0.47f);
+            RenderSettings.ambientGroundColor = new Color(0.28f, 0.26f, 0.24f);
+        }
+    }
+}

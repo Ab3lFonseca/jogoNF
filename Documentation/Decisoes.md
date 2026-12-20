@@ -10,6 +10,11 @@
 | 2026-12-19 | Realismo fiscal alto no conteúdo, abstrato na operação | Realismo leve | Diferencial do jogo sem virar burocracia |
 | 2026-12-19 | Build Windows x64 executável + instalador Inno Setup obrigatórios | — | Requisito de entrega |
 | 2026-12-19 | IL2CPP nas builds de release (proposta, aguarda confirmação) | Mono | Desempenho; não exige .NET na máquina do jogador |
+| 2026-12-20 | Alvo imediato: jogável na máquina do desenvolvedor, sem Steam | Preparar Steam já | Decisão do usuário; não há conta Steam |
+| 2026-12-20 | Modelos CC0 da Kenney (Furniture Kit, Mini Characters), adaptados por script | Blender, modelos pagos, gerar proceduralmente | CC0 dispensa atribuição e permite modificar; sem Blender instalado, a adaptação é feita por `PresentationSetup` (escala métrica, pivô na base, paleta própria, telas acesas, colisores, Animator) |
+| 2026-12-20 | HUD em UI Toolkit montada em código, sem UXML | uGUI, UXML + bindings | Conteúdo quase todo dinâmico; um só lugar para ler; UI Toolkit é a recomendação atual da Unity para runtime |
+| 2026-12-20 | Slot único com salvamento automático no fechamento do mês | Vários slots | Simples para a fase de testes; vários slots ficam para depois |
+| 2026-12-20 | Imposto simplificado: 6% sobre a receita (Simples Nacional, Anexo III, 1ª faixa) | Faixas progressivas, Fator R | Ordem de grandeza correta sem a complexidade das faixas; refinar quando houver tela fiscal da própria empresa |
 
 ## Achados do spike (Fase 0)
 
@@ -27,8 +32,18 @@
   - **O caixa continua só crescendo** (R$ 50–86 mil em 2 anos), porque ainda não há onde gastar.
   - **Conclusão:** o teto de capacidade é o pilar "Crescer dói" funcionando. A próxima mecânica é **contratação** (capacidade e gasto de caixa). Depois dela, rebalancear e dar a cada cliente uma tolerância própria, para que o churn não seja tão correlacionado.
 
+- 2026-12-20: contratação, escritório em 5 níveis, chamados de suporte com SLA, encargos e impostos implementados (save v3). Rebalanceamento: aquisição de clientes passa a escalar com a reputação, mensalidades de R$ 150–400 e reputação por indicação quando a satisfação média é ≥ 70. Antes disso, uma contratação custava cerca de R$ 7,8 mil/mês contra uma margem total de cerca de R$ 7 mil, e contratar nunca valia a pena. O harness agora mostra:
+  - **Gestor automático (3 anos, 5 seeds):** termina com 140–250 clientes, 3–4 pessoas, sala comercial e R$ 137–478 mil em caixa. No 1º ano a satisfação despenca enquanto o fundador está sozinho, depois vêm ondas de churn. Nenhuma NT venceu.
+  - **Jogador passivo (2 anos):** estagna em 13–28 clientes, com churn alto.
+  - **Pendência:** no fim do 3º ano o caixa acumula sem ter onde gastar. Faltam destinos para o dinheiro (marketing, treinamento, benefícios, produtos novos).
+- 2026-12-20: armadilha de começo de jogo. Contratar e mudar de escritório no dia 1, sem produto no mercado, leva à falência antes da 1ª Nota Técnica (R$ 20 mil iniciais contra cerca de R$ 13 mil/mês de custos). É a consequência pretendida de uma decisão ruim, mas o primeiro jogo de quem testa pode acabar assim. Os painéis mostram custos e aluguel antes da decisão. O smoke test passou a fazer essas ações no fim, com aporte de caixa só no teste, porque ele valida comandos e save, não balanceamento.
+- 2026-12-20: a captura do menu feita aos 1,5–3 s após abrir saiu escura. Era o fade da splash "Made with Unity", obrigatória na licença Personal, e não um defeito.
+
 ## Pendentes
 - Modelo comercial (sugestão: premium na Steam).
+- Destinos para o caixa no fim de jogo (ver achado acima).
+- Camada de decisão dos funcionários (Utility AI); hoje o avatar só espelha o núcleo.
+- Áudio (nenhum som ainda) e localização em inglês (os textos estão centralizados em `Presentation/Texts.cs`).
 - Assets URP por nível de qualidade (hoje todos usam `URP_PC`).
 - Meta de FPS no hardware-alvo mínimo (proposta: 60 FPS médios e 1% low ≥ 45 em 1080p, GPU classe GTX 1650).
 - Confirmar IL2CPP para release e instalar o módulo e a carga C++ do Visual Studio.

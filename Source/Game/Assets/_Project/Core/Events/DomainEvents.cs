@@ -60,9 +60,12 @@ namespace Game.Core.Events
         public Money Revenue { get; }
         public Money Expenses { get; }
         public Money CashAfter { get; }
+        /// <summary>Parte de <see cref="Expenses"/> que é imposto sobre a receita.</summary>
+        public Money Taxes { get; }
 
-        public MonthClosed(GameTime at, int year, int month, Money revenue, Money expenses, Money cashAfter)
+        public MonthClosed(GameTime at, int year, int month, Money revenue, Money expenses, Money cashAfter, Money taxes = default)
         {
+            Taxes = taxes;
             OccurredAt = at;
             Year = year;
             Month = month;
@@ -150,6 +153,68 @@ namespace Game.Core.Events
             ClientId = clientId;
             ClientName = clientName;
             Satisfaction = satisfaction;
+        }
+    }
+
+    public sealed class EmployeeHired : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int EmployeeId { get; }
+        public string Name { get; }
+        public int Skill { get; }
+        public Money MonthlySalary { get; }
+
+        public EmployeeHired(GameTime at, int employeeId, string name, int skill, Money monthlySalary)
+        {
+            OccurredAt = at;
+            EmployeeId = employeeId;
+            Name = name;
+            Skill = skill;
+            MonthlySalary = monthlySalary;
+        }
+    }
+
+    public sealed class EmployeeFired : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int EmployeeId { get; }
+        public string Name { get; }
+        public Money Severance { get; }
+
+        public EmployeeFired(GameTime at, int employeeId, string name, Money severance)
+        {
+            OccurredAt = at;
+            EmployeeId = employeeId;
+            Name = name;
+            Severance = severance;
+        }
+    }
+
+    public sealed class OfficeUpgraded : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int Tier { get; }
+        public string TierId { get; }
+        public Money Cost { get; }
+
+        public OfficeUpgraded(GameTime at, int tier, string tierId, Money cost)
+        {
+            OccurredAt = at;
+            Tier = tier;
+            TierId = tierId;
+            Cost = cost;
+        }
+    }
+
+    public sealed class CandidatesRefreshed : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int Count { get; }
+
+        public CandidatesRefreshed(GameTime at, int count)
+        {
+            OccurredAt = at;
+            Count = count;
         }
     }
 

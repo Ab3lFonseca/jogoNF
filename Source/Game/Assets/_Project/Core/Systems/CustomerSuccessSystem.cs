@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Game.Core.Config;
 using Game.Core.Events;
 using Game.Core.Kernel;
@@ -39,19 +40,56 @@ namespace Game.Core.Systems
         {
             if (!context.Now.IsStartOfDay || _state.Clients.Count == 0) return;
 
-            if (context.Now.IsStartOfMonth) RollChurn(context.Now);
-            UpdateSatisfaction();
+            if (context.Now.IsStartOfMonth)
+            {
+                RollChurn(context.Now);
+                WordOfMouth();
+            }
+            UpdateSatisfaction(context.Now);
         }
 
-        private void UpdateSatisfaction()
+        private void UpdateSatisfaction(GameTime now)
         {
+            var overdueByClient = CountOverdueTickets(now);
             int openBugs = Backlog.CountOpen(_state, TaskKind.Bug);
             double bugPenalty = Math.Min(_config.MaxSatisfactionPenaltyFromBugsPerDay, openBugs * _config.SatisfactionPenaltyPerOpenBugPerDay);
             double delta = _config.SatisfactionRecoveryPerDay - bugPenalty;
             if (RegulatorySystem.IsNonCompliant(_state)) delta -= _config.SatisfactionPenaltyPerDayWhileNonCompliant;
 
             foreach (var client in _state.Clients)
-                client.Satisfaction = Math.Max(0.0, Math.Min(100.0, client.Satisfaction + delta));
+            {
+                double clientDelta = delta;
+                if (overdueByClient.TryGetValue(client.Id, out int overdue))
+                    clientDelta -= Math.Min(_config.MaxSatisfactionPenaltyFromTicketsPerDay, overdue * _config.SatisfactionPenaltyPerOverdueTicketPerDay);
+                client.Satisfaction = Math.Max(0.0, Math.Min(100.0, client.Satisfaction + clientDelta));
+            }
+        }
+
+        /// <summary>Chamados abertos além do SLA, por cliente. O cliente sente o próprio atendimento, não o dos outros.</summary>
+        private Dictionary<int, int> CountOverdueTickets(GameTime now)
+        {
+            _overdueScratch.Clear();
+            long sla = (long)_config.SupportSlaDays * GameTime.MinutesPerDay;
+            foreach (var t in _state.Tasks)
+            {
+                if (t.Kind != TaskKind.Support || t.Status == TaskStatus.Done || t.ClientId == 0) continue;
+                if (now.TotalMinutes - t.CreatedAtMinutes <= sla) continue;
+                _overdueScratch.TryGetValue(t.ClientId, out int n);
+                _overdueScratch[t.ClientId] = n + 1;
+            }
+            return _overdueScratch;
+        }
+
+        private readonly Dictionary<int, int> _overdueScratch = new Dictionary<int, int>();
+
+        /// <summary>Carteira satisfeita recomenda o produto: +1 de reputação por mês.</summary>
+        private void WordOfMouth()
+        {
+            if (_state.Clients.Count == 0) return;
+            double sum = 0;
+            foreach (var c in _state.Clients) sum += c.Satisfaction;
+            if (sum / _state.Clients.Count >= _config.ReputationRecoverySatisfaction)
+                _state.Reputation = Math.Min(100, _state.Reputation + 1);
         }
 
         private void RollChurn(GameTime now)

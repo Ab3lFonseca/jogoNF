@@ -7,9 +7,9 @@ using Game.Core.State;
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// Fechamento mensal no primeiro minuto de cada mês: recebe as mensalidades, paga
-    /// salários e custos fixos. Três meses seguidos com caixa negativo levam à falência.
-    /// Impostos, empréstimos e cobrança proporcional (pro rata) entram na Fase 1.
+    /// Fechamento mensal no primeiro minuto de cada mês: recebe as mensalidades e paga imposto sobre a
+    /// receita, aluguel do escritório, salários, encargos dos contratados e custo por funcionário.
+    /// Três meses seguidos com caixa negativo levam à falência. Empréstimos e pro rata ficam para depois.
     /// </summary>
     public sealed class FinanceSystem : ISimulationSystem
     {
@@ -26,6 +26,27 @@ namespace Game.Core.Systems
             _logger = logger ?? NullSimulationLogger.Instance;
         }
 
+        /// <summary>Custo mensal de uma pessoa: salário, encargos (exceto pró-labore do fundador) e custo fixo por cabeça.</summary>
+        public static Money MonthlyCost(SimulationConfig config, EmployeeState employee)
+        {
+            long charges = employee.IsFounder ? 0 : RoundCents(employee.MonthlySalaryCents * config.PayrollChargesRate);
+            return new Money(employee.MonthlySalaryCents + charges + config.EmployeeOverheadMonthlyCents);
+        }
+
+        /// <summary>Folha e custos fixos previstos para o próximo fechamento, sem imposto (a receita ainda não é conhecida).</summary>
+        public static Money ProjectedMonthlyCosts(SimulationConfig config, GameState state)
+        {
+            var total = new Money(config.OfficeTiers[ClampTier(config, state.OfficeTier)].MonthlyRentCents);
+            foreach (var e in state.Employees) total += MonthlyCost(config, e);
+            return total;
+        }
+
+        internal static long RoundCents(double cents) => (long)Math.Round(cents, MidpointRounding.AwayFromZero);
+
+        private int ClampTier(int tier) => ClampTier(_config, tier);
+
+        private static int ClampTier(SimulationConfig config, int tier) => Math.Max(0, Math.Min(config.OfficeTiers.Count - 1, tier));
+
         public void Tick(in TickContext context)
         {
             if (!context.Now.IsStartOfMonth || _state.IsBankrupt) return;
@@ -37,14 +58,15 @@ namespace Game.Core.Systems
                 if (client.SignedAtMinutes < context.Now.TotalMinutes) revenue += new Money(client.MonthlyFeeCents);
             }
 
-            var expenses = new Money(_config.FixedMonthlyCostsCents);
-            foreach (var employee in _state.Employees) expenses += new Money(employee.MonthlySalaryCents);
+            var taxes = new Money(RoundCents(revenue.Cents * _config.RevenueTaxRate));
+            var expenses = taxes + new Money(_config.OfficeTiers[ClampTier(_state.OfficeTier)].MonthlyRentCents);
+            foreach (var employee in _state.Employees) expenses += MonthlyCost(_config, employee);
 
             var cash = new Money(_state.CashCents) + revenue - expenses;
             _state.CashCents = cash.Cents;
             _state.ConsecutiveNegativeMonths = cash.IsNegative ? _state.ConsecutiveNegativeMonths + 1 : 0;
 
-            _bus.Publish(new MonthClosed(context.Now, closedMonth.Year, closedMonth.Month, revenue, expenses, cash));
+            _bus.Publish(new MonthClosed(context.Now, closedMonth.Year, closedMonth.Month, revenue, expenses, cash, taxes));
             _logger.Info($"[Financeiro] {closedMonth.Year}-{closedMonth.Month:00}: receita {revenue}, despesas {expenses}, caixa {cash}");
 
             if (_state.ConsecutiveNegativeMonths >= _config.BankruptcyAfterNegativeMonths)

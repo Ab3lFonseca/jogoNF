@@ -1,0 +1,119 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Text;
+using Game.Core.Kernel;
+using Game.Core.State;
+
+namespace Game.Bootstrap.Presentation
+{
+    /// <summary>
+    /// Textos exibidos e formatação pt-BR. Centralizado para a localização (pt-BR + en) entrar depois
+    /// sem caçar strings pelo código. Formatação feita à mão: não depende dos dados de cultura do runtime.
+    /// </summary>
+    public static class Texts
+    {
+        private static readonly Dictionary<string, string> Names = new Dictionary<string, string>
+        {
+            ["nfe.mvp"] = "MVP do emissor de NF-e",
+            ["nfe.danfe"] = "DANFE em PDF",
+            ["nfe.cancelamento"] = "Cancelamento de NF-e",
+            ["nfe.cce"] = "Carta de Correção (CC-e)",
+            ["nfe.inutilizacao"] = "Inutilização de numeração",
+            ["nfe.envio_email"] = "Envio do XML por e-mail",
+            ["nfe.importacao_xml"] = "Importação de XML",
+            ["nfe.manifestacao"] = "Manifestação do destinatário",
+            ["nfe.relatorios"] = "Relatórios fiscais",
+            ["nfe.contingencia_epec"] = "Contingência EPEC",
+            ["bug.producao"] = "Bug em produção",
+            ["cliente.melhoria"] = "Melhoria pedida por cliente",
+            ["suporte.chamado"] = "Chamado de suporte",
+            ["nt.novo_campo_obrigatorio"] = "Novo campo obrigatório no XML",
+            ["nt.nova_regra_validacao"] = "Nova regra de validação",
+            ["nt.alteracao_leiaute"] = "Alteração de leiaute",
+            ["nt.novo_codigo_beneficio_fiscal"] = "Novo código de benefício fiscal",
+            ["nt.grupo_ibs_cbs"] = "Grupo IBS/CBS (Reforma Tributária)",
+            ["office.garagem"] = "Garagem",
+            ["office.sala"] = "Sala comercial",
+            ["office.escritorio"] = "Escritório",
+            ["office.andar"] = "Andar corporativo",
+            ["office.predio"] = "Prédio próprio",
+            ["nfe.emissao_autorizacao"] = "Emissão e autorização de NF-e",
+            ["nfe.danfe_pdf"] = "DANFE em PDF",
+            ["nfe.carta_correcao"] = "Carta de Correção (CC-e)",
+            ["nfe.inutilizacao_numeracao"] = "Inutilização de numeração",
+            ["nfe.envio_xml_email"] = "Envio do XML por e-mail",
+            ["nfe.manifestacao_destinatario"] = "Manifestação do destinatário",
+            ["nfe.relatorios_fiscais"] = "Relatórios fiscais",
+        };
+
+        private static readonly string[] WeekDays = { "dom", "seg", "ter", "qua", "qui", "sex", "sáb" };
+        private static readonly string[] Months = { "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez" };
+
+        public static string Name(string id) =>
+            string.IsNullOrEmpty(id) ? string.Empty : Names.TryGetValue(id, out var n) ? n : id;
+
+        /// <summary>Nome do nível de escritório; aceita o id com ou sem o prefixo "office.".</summary>
+        public static string Office(string id) =>
+            Name(id != null && id.StartsWith("office.", StringComparison.Ordinal) ? id : "office." + id);
+
+        public static string Kind(TaskKind kind)
+        {
+            switch (kind)
+            {
+                case TaskKind.Bug: return "Bug";
+                case TaskKind.Regulatory: return "Fiscal";
+                case TaskKind.Support: return "Suporte";
+                default: return "Feature";
+            }
+        }
+
+        /// <summary>R$ 1.234,56 (negativos: -R$ 1.234,56).</summary>
+        public static string Money(long cents, bool showCents = true)
+        {
+            long abs = Math.Abs(cents);
+            long reais = abs / 100;
+            var sb = new StringBuilder();
+            if (cents < 0) sb.Append('-');
+            sb.Append("R$ ").Append(GroupThousands(reais));
+            if (showCents) sb.Append(',').Append((abs % 100).ToString("00"));
+            return sb.ToString();
+        }
+
+        public static string Money(Money m, bool showCents = true) => Money(m.Cents, showCents);
+
+        public static string GroupThousands(long value)
+        {
+            string digits = Math.Abs(value).ToString();
+            var sb = new StringBuilder();
+            for (int i = 0; i < digits.Length; i++)
+            {
+                if (i > 0 && (digits.Length - i) % 3 == 0) sb.Append('.');
+                sb.Append(digits[i]);
+            }
+            return (value < 0 ? "-" : string.Empty) + sb;
+        }
+
+        /// <summary>"seg 04/01/2027 09:30".</summary>
+        public static string DateTime(GameTime t)
+        {
+            var d = t.ToDateTime();
+            return $"{WeekDays[(int)d.DayOfWeek]} {d.Day:00}/{d.Month:00}/{d.Year} {d.Hour:00}:{d.Minute:00}";
+        }
+
+        public static string Date(GameTime t)
+        {
+            var d = t.ToDateTime();
+            return $"{d.Day:00}/{d.Month:00}/{d.Year}";
+        }
+
+        public static string MonthYear(int year, int month) => $"{Months[Math.Max(1, Math.Min(12, month)) - 1]}/{year}";
+
+        public static string Days(long minutes)
+        {
+            long days = minutes / GameTime.MinutesPerDay;
+            return days == 1 ? "1 dia" : $"{days} dias";
+        }
+
+        public static string Percent(double fraction) => $"{Math.Round(fraction * 100):0}%";
+    }
+}

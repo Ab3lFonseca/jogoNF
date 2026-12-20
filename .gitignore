@@ -41,3 +41,6 @@ Logs/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Downloads brutos de assets de terceiros (a versão usada fica em Source/Game/Assets/ThirdParty)
+/ThirdParty/Downloads/

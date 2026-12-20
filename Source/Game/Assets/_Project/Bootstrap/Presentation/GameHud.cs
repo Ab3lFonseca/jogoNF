@@ -1,0 +1,824 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using Game.Core;
+using Game.Core.Config;
+using Game.Core.Events;
+using Game.Core.Kernel;
+using Game.Core.State;
+using Game.Core.Systems;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Game.Bootstrap.Presentation
+{
+    /// <summary>Painéis laterais da HUD.</summary>
+    public enum HudPanel
+    {
+        None,
+        Backlog,
+        Team,
+        Office,
+        Clients,
+        Fiscal,
+        Finance,
+    }
+
+    /// <summary>
+    /// HUD e menus em UI Toolkit, montados em código (sem UXML: tudo é dinâmico).
+    /// Cada painel tem uma "chave de estrutura": se ela muda, o painel é reconstruído; se não,
+    /// só os valores (barras e textos) são atualizados no lugar, para não destruir botões
+    /// sob o cursor no meio de um clique.
+    /// </summary>
+    public sealed class GameHud
+    {
+        private const float TickInterval = 0.25f;
+        private const float ToastLifetime = 6f;
+        private const int MaxToasts = 5;
+        private const int MaxRows = 60;
+
+        private readonly GameController _ctl;
+        private readonly VisualElement _root;
+        private readonly VisualElement _hud;
+        private readonly Label _company;
+        private readonly Label _date;
+        private readonly Label _cash;
+        private readonly Label _mrr;
+        private readonly Label _reputation;
+        private readonly Label _clients;
+        private readonly Label _satisfaction;
+        private readonly Label _staff;
+        private readonly Button[] _speedButtons = new Button[4];
+        private readonly VisualElement _alertBar;
+        private readonly Label _alertText;
+        private readonly Dictionary<HudPanel, Button> _navButtons = new Dictionary<HudPanel, Button>();
+        private readonly VisualElement _panel;
+        private readonly Label _panelTitle;
+        private readonly Label _panelSubtitle;
+        private readonly ScrollView _panelScroll;
+        private readonly VisualElement _toasts;
+        private readonly VisualElement _selectionCard;
+        private readonly Label _selectionTitle;
+        private readonly Label _selectionBody;
+        private readonly VisualElement _overlayHost;
+
+        private readonly List<Action> _refreshers = new List<Action>();
+        private readonly List<(VisualElement element, float expires, string group, int count, string baseText)> _toastItems =
+            new List<(VisualElement, float, string, int, string)>();
+
+        private HudPanel _openPanel = HudPanel.None;
+        private string _panelKey;
+        private float _nextTick;
+        private int _generation;
+        private int _pendingFireId;
+        private float _pendingFireUntil;
+        private EmployeeAvatar _selected;
+
+        public HudPanel OpenPanel => _openPanel;
+        public bool IsOverlayOpen => _overlayHost.childCount > 0;
+
+        public GameHud(GameController controller, VisualElement documentRoot)
+        {
+            _ctl = controller ?? throw new ArgumentNullException(nameof(controller));
+            documentRoot.pickingMode = PickingMode.Ignore;
+            var sheet = Resources.Load<StyleSheet>("UI/Game");
+            if (sheet == null) throw new InvalidOperationException("Folha de estilo ausente: Resources/UI/Game.uss");
+            documentRoot.styleSheets.Add(sheet);
+
+            _root = E("root");
+            _root.pickingMode = PickingMode.Ignore;
+            documentRoot.Add(_root);
+
+            _hud = E("root");
+            _hud.pickingMode = PickingMode.Ignore;
+            _root.Add(_hud);
+
+            // Barra superior
+            var top = E("top-bar");
+            _hud.Add(top);
+            _company = L(string.Empty, "company");
+            top.Add(_company);
+            _date = Stat(top, "Data");
+            _cash = Stat(top, "Caixa");
+            _mrr = Stat(top, "Receita/mês");
+            _reputation = Stat(top, "Reputação");
+            _clients = Stat(top, "Clientes");
+            _satisfaction = Stat(top, "Satisfação");
+            _staff = Stat(top, "Equipe");
+            var spacer = E("spacer");
+            spacer.pickingMode = PickingMode.Ignore;
+            top.Add(spacer);
+            string[] speeds = { "Pausa", "1×", "2×", "4×" };
+            for (int i = 0; i < speeds.Length; i++)
+            {
+                int index = i;
+                _speedButtons[i] = B(speeds[i], () => _ctl.SetSpeed(index), "btn");
+                top.Add(_speedButtons[i]);
+            }
+            top.Add(B("Menu", () => _ctl.TogglePauseMenu(), "btn"));
+
+            // Alerta fiscal
+            _alertBar = E("alert-bar", "hidden");
+            _alertText = L(string.Empty, "alert-text");
+            _alertBar.Add(_alertText);
+            _alertBar.RegisterCallback<ClickEvent>(_ => Open(HudPanel.Fiscal));
+            _hud.Add(_alertBar);
+
+            // Corpo: navegação + painel
+            var body = E("body");
+            body.pickingMode = PickingMode.Ignore;
+            _hud.Add(body);
+            var nav = E("side-nav");
+            nav.pickingMode = PickingMode.Ignore;
+            body.Add(nav);
+            AddNav(nav, HudPanel.Backlog, "Backlog");
+            AddNav(nav, HudPanel.Team, "Equipe");
+            AddNav(nav, HudPanel.Office, "Escritório");
+            AddNav(nav, HudPanel.Clients, "Clientes");
+            AddNav(nav, HudPanel.Fiscal, "Fisco");
+            AddNav(nav, HudPanel.Finance, "Finanças");
+
+            _panel = E("side-panel", "hidden");
+            body.Add(_panel);
+            var header = E("row");
+            header.style.borderBottomWidth = 0;
+            _panelTitle = L(string.Empty, "panel-title", "row-main");
+            header.Add(_panelTitle);
+            header.Add(B("Fechar", () => Open(HudPanel.None), "btn", "small"));
+            _panel.Add(header);
+            _panelSubtitle = L(string.Empty, "panel-subtitle");
+            _panel.Add(_panelSubtitle);
+            _panelScroll = new ScrollView(ScrollViewMode.Vertical);
+            _panelScroll.AddToClassList("scroll");
+            _panel.Add(_panelScroll);
+
+            _toasts = E("toasts");
+            _toasts.pickingMode = PickingMode.Ignore;
+            _hud.Add(_toasts);
+
+            _selectionCard = E("selection-card", "hidden");
+            _selectionTitle = L(string.Empty, "panel-title");
+            _selectionBody = L(string.Empty, "row-detail");
+            _selectionBody.style.fontSize = 14;
+            _selectionCard.Add(_selectionTitle);
+            _selectionCard.Add(_selectionBody);
+            _hud.Add(_selectionCard);
+
+            _overlayHost = new VisualElement();
+            _overlayHost.pickingMode = PickingMode.Ignore;
+            _overlayHost.style.position = Position.Absolute;
+            _overlayHost.style.left = 0;
+            _overlayHost.style.top = 0;
+            _overlayHost.style.right = 0;
+            _overlayHost.style.bottom = 0;
+            _root.Add(_overlayHost);
+
+            SetHudVisible(false);
+        }
+
+        // ---------- API usada pelo controlador ----------
+
+        public void SetHudVisible(bool visible) => _hud.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+
+        /// <summary>Nova simulação ligada (novo jogo ou carregamento): invalida caches de painel.</summary>
+        public void OnSimulationBound()
+        {
+            _generation++;
+            _panelKey = null;
+            _selected = null;
+            _pendingFireId = 0;
+            foreach (var t in _toastItems) t.element.RemoveFromHierarchy();
+            _toastItems.Clear();
+            Open(HudPanel.None);
+        }
+
+        public void Open(HudPanel panel)
+        {
+            if (panel != HudPanel.None && panel == _openPanel) panel = HudPanel.None;
+            _openPanel = panel;
+            _panelKey = null;
+            foreach (var kv in _navButtons) kv.Value.EnableInClassList("selected", kv.Key == panel);
+            _panel.EnableInClassList("hidden", panel == HudPanel.None);
+            _nextTick = 0f;
+        }
+
+        public void Select(EmployeeAvatar avatar)
+        {
+            _selected = avatar;
+            _nextTick = 0f;
+        }
+
+        public bool IsPointerOverUi()
+        {
+            var panel = _root.panel;
+            if (panel == null) return false;
+            Vector2 screen = Input.mousePosition;
+            screen.y = Screen.height - screen.y;
+            var picked = panel.Pick(RuntimePanelUtils.ScreenToPanel(panel, screen));
+            return picked != null;
+        }
+
+        public void Toast(string text, string kind = null, string group = null)
+        {
+            float now = Time.unscaledTime;
+            if (group != null && _toastItems.Count > 0)
+            {
+                var last = _toastItems[_toastItems.Count - 1];
+                if (last.group == group && last.expires - now > ToastLifetime - 3f)
+                {
+                    int count = last.count + 1;
+                    ((Label)last.element).text = $"{last.baseText} (×{count})";
+                    _toastItems[_toastItems.Count - 1] = (last.element, now + ToastLifetime, group, count, last.baseText);
+                    return;
+                }
+            }
+            var label = L(text, "toast");
+            if (!string.IsNullOrEmpty(kind)) label.AddToClassList(kind);
+            _toasts.Add(label);
+            _toastItems.Add((label, now + ToastLifetime, group, 1, text));
+            while (_toastItems.Count > MaxToasts)
+            {
+                _toastItems[0].element.RemoveFromHierarchy();
+                _toastItems.RemoveAt(0);
+            }
+        }
+
+        public void Tick()
+        {
+            float now = Time.unscaledTime;
+            for (int i = _toastItems.Count - 1; i >= 0; i--)
+            {
+                if (_toastItems[i].expires > now) continue;
+                _toastItems[i].element.RemoveFromHierarchy();
+                _toastItems.RemoveAt(i);
+            }
+
+            if (now < _nextTick) return;
+            _nextTick = now + TickInterval;
+            var sim = _ctl.Simulation;
+            if (sim == null) return;
+
+            RefreshTopBar(sim);
+            RefreshAlert(sim);
+            RefreshSelection(sim);
+            if (_pendingFireId != 0 && now > _pendingFireUntil) _pendingFireId = 0;
+            RefreshPanel(sim);
+        }
+
+        // ---------- barra superior e alertas ----------
+
+        private void RefreshTopBar(Simulation sim)
+        {
+            var s = sim.State;
+            _company.text = s.CompanyName;
+            _date.text = Texts.DateTime(sim.Now);
+            _cash.text = Texts.Money(s.CashCents, showCents: false);
+            _cash.EnableInClassList("negative", s.CashCents < 0);
+            _mrr.text = Texts.Money(Mrr(s), showCents: false);
+            _reputation.text = s.Reputation.ToString();
+            _clients.text = s.Clients.Count.ToString();
+            _satisfaction.text = s.Clients.Count > 0 ? $"{AverageSatisfaction(s):0}" : "-";
+            _staff.text = $"{s.Employees.Count}/{sim.OfficeCapacity}";
+            for (int i = 0; i < _speedButtons.Length; i++) _speedButtons[i].EnableInClassList("selected", _ctl.SpeedIndex == i);
+        }
+
+        private void RefreshAlert(Simulation sim)
+        {
+            TechnicalNoteState urgent = null;
+            foreach (var n in sim.State.TechnicalNotes)
+            {
+                if (n.Status == TechnicalNoteStatus.Overdue) { urgent = n; break; }
+                if (n.Status == TechnicalNoteStatus.Pending && (urgent == null || n.EffectiveAtMinutes < urgent.EffectiveAtMinutes)) urgent = n;
+            }
+            if (urgent == null)
+            {
+                _alertBar.AddToClassList("hidden");
+                return;
+            }
+            var task = FindTask(sim.State, urgent.TaskId);
+            string progress = task != null ? Texts.Percent(task.Progress / Math.Max(1e-9, task.EffortPoints)) : "-";
+            bool overdue = urgent.Status == TechnicalNoteStatus.Overdue;
+            _alertBar.RemoveFromClassList("hidden");
+            _alertBar.EnableInClassList("overdue", overdue);
+            long left = urgent.EffectiveAtMinutes - sim.State.NowMinutes;
+            _alertText.text = overdue
+                ? $"NT {urgent.Code} VENCIDA: as notas dos clientes estão sendo rejeitadas. Entrega em {progress}. Priorize no Backlog!"
+                : $"NT {urgent.Code} ({Texts.Name(urgent.TemplateId)}) entra em vigência em {Texts.Date(new GameTime(urgent.EffectiveAtMinutes))} (faltam {Texts.Days(left)}). Entrega: {progress}.";
+        }
+
+        private void RefreshSelection(Simulation sim)
+        {
+            var e = _selected != null ? sim.State.Employees.Find(x => x.Id == _selected.EmployeeId) : null;
+            _selectionCard.EnableInClassList("hidden", e == null);
+            if (e == null) return;
+            var task = e.CurrentTaskId != 0 ? FindTask(sim.State, e.CurrentTaskId) : null;
+            double onboarding = WorkSystem.OnboardingFactor(sim.Config, e, sim.Now);
+            _selectionTitle.text = e.Name + (e.IsFounder ? " (fundador)" : string.Empty);
+            var sb = new StringBuilder();
+            sb.Append("Habilidade ").Append(e.Skill).Append(" · energia ").Append($"{e.Energy:0}%").Append('\n');
+            sb.Append("Custo mensal: ").Append(Texts.Money(FinanceSystem.MonthlyCost(sim.Config, e).Cents, showCents: false)).Append('\n');
+            if (onboarding < 0.999) sb.Append("Em integração: rende ").Append(Texts.Percent(onboarding)).Append('\n');
+            sb.Append(task != null ? $"Trabalhando em: {TaskTitle(sim.State, task)} ({Texts.Percent(task.Progress / task.EffortPoints)})" : "Sem tarefa: o backlog está vazio ou todos estão ocupados.");
+            _selectionBody.text = sb.ToString();
+        }
+
+        // ---------- painéis ----------
+
+        private void RefreshPanel(Simulation sim)
+        {
+            if (_openPanel == HudPanel.None) return;
+            string key = _generation + "|" + PanelKey(sim);
+            if (key == _panelKey)
+            {
+                foreach (var r in _refreshers) r();
+                return;
+            }
+            _panelKey = key;
+            _refreshers.Clear();
+            float scroll = _panelScroll.scrollOffset.y;
+            _panelScroll.Clear();
+            switch (_openPanel)
+            {
+                case HudPanel.Backlog: BuildBacklog(sim); break;
+                case HudPanel.Team: BuildTeam(sim); break;
+                case HudPanel.Office: BuildOffice(sim); break;
+                case HudPanel.Clients: BuildClients(sim); break;
+                case HudPanel.Fiscal: BuildFiscal(sim); break;
+                case HudPanel.Finance: BuildFinance(sim); break;
+            }
+            _panelScroll.schedule.Execute(() => _panelScroll.scrollOffset = new Vector2(0f, scroll));
+        }
+
+        private string PanelKey(Simulation sim)
+        {
+            var s = sim.State;
+            var sb = new StringBuilder();
+            switch (_openPanel)
+            {
+                case HudPanel.Backlog:
+                    foreach (var t in OpenTasks(s).Take(MaxRows)) sb.Append(t.Id).Append(':').Append(t.Priority).Append(':').Append(t.AssigneeId).Append(',');
+                    sb.Append('#').Append(OpenTasks(s).Count());
+                    break;
+                case HudPanel.Team:
+                    foreach (var e in s.Employees) sb.Append(e.Id).Append(':').Append(e.CurrentTaskId).Append(',');
+                    sb.Append('|');
+                    foreach (var c in s.Candidates) sb.Append(c.Id).Append(CanAfford(sim, sim.Config.RecruitmentCostCents) ? 'y' : 'n').Append(',');
+                    sb.Append('|').Append(_pendingFireId).Append('|').Append(sim.OfficeCapacity);
+                    break;
+                case HudPanel.Office:
+                    sb.Append(s.OfficeTier).Append('|').Append(NextTier(sim) is OfficeTierDefinition next && s.CashCents >= next.UpgradeCostCents);
+                    break;
+                default:
+                    // Painéis só de leitura: reconstrói uma vez por segundo.
+                    sb.Append((int)Time.unscaledTime);
+                    break;
+            }
+            return sb.ToString();
+        }
+
+        private void BuildBacklog(Simulation sim)
+        {
+            var s = sim.State;
+            _panelTitle.text = "Backlog";
+            _panelSubtitle.text = "A equipe pega sempre a tarefa de maior prioridade. Use - e + para reordenar. Fiscal (Notas Técnicas) tem prazo legal; suporte tem SLA de " + sim.Config.SupportSlaDays + " dias.";
+            var legend = E("legend");
+            foreach (TaskKind k in new[] { TaskKind.Regulatory, TaskKind.Bug, TaskKind.Support, TaskKind.Feature })
+            {
+                var item = E("legend-item");
+                item.Add(Chip(k));
+                legend.Add(item);
+            }
+            _panelScroll.Add(legend);
+
+            var tasks = OpenTasks(s).ToList();
+            if (tasks.Count == 0) _panelScroll.Add(L("Nada no backlog. A equipe está livre.", "row-detail"));
+            var names = s.Employees.ToDictionary(e => e.Id, e => e.Name);
+            foreach (var t in tasks.Take(MaxRows))
+            {
+                var task = t;
+                var row = E("row");
+                row.Add(Chip(task.Kind));
+                var main = E("row-main");
+                main.Add(L(TaskTitle(s, task), "row-title"));
+                var detail = L(string.Empty, "row-detail");
+                main.Add(detail);
+                var bar = Bar(out var fill);
+                main.Add(bar);
+                row.Add(main);
+                row.Add(B("-", () => _ctl.Run(() => sim.Execute(new SetTaskPriorityCommand(task.Id, task.Priority - 1))), "btn", "small"));
+                row.Add(L("P" + task.Priority, "priority"));
+                row.Add(B("+", () => _ctl.Run(() => sim.Execute(new SetTaskPriorityCommand(task.Id, task.Priority + 1))), "btn", "small"));
+                _panelScroll.Add(row);
+
+                void Refresh()
+                {
+                    double p = task.Progress / Math.Max(1e-9, task.EffortPoints);
+                    SetBar(fill, p, "progress");
+                    string who = task.AssigneeId != 0 && names.TryGetValue(task.AssigneeId, out var n) ? n : "na fila";
+                    string age = Texts.Days(s.NowMinutes - task.CreatedAtMinutes);
+                    string sla = string.Empty;
+                    if (task.Kind == TaskKind.Support)
+                    {
+                        long slaLeft = task.CreatedAtMinutes + sim.Config.SupportSlaDays * (long)GameTime.MinutesPerDay - s.NowMinutes;
+                        sla = slaLeft < 0 ? " · SLA ESTOURADO" : $" · SLA em {Texts.Days(slaLeft)}";
+                    }
+                    detail.text = $"{Texts.Percent(p)} · {who} · aberta há {age}{sla}";
+                }
+                Refresh();
+                _refreshers.Add(Refresh);
+            }
+            if (tasks.Count > MaxRows) _panelScroll.Add(L($"+ {tasks.Count - MaxRows} tarefas de menor prioridade", "row-detail"));
+        }
+
+        private void BuildTeam(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
+            _panelTitle.text = "Equipe";
+            bool full = s.Employees.Count >= sim.OfficeCapacity;
+            _panelSubtitle.text = $"{s.Employees.Count} de {sim.OfficeCapacity} lugares ocupados. Custo de folha: salário + {Texts.Percent(cfg.PayrollChargesRate)} de encargos + {Texts.Money(cfg.EmployeeOverheadMonthlyCents, false)} de estrutura por pessoa. Novos contratados rendem {Texts.Percent(cfg.OnboardingStartProductivity)} no início e chegam a 100% em {cfg.OnboardingDays} dias.";
+
+            foreach (var emp in s.Employees)
+            {
+                var e = emp;
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L(e.Name + (e.IsFounder ? " (fundador)" : string.Empty), "row-title"));
+                var detail = L(string.Empty, "row-detail");
+                main.Add(detail);
+                var bar = Bar(out var fill);
+                main.Add(bar);
+                row.Add(main);
+                if (!e.IsFounder)
+                {
+                    long severance = (long)Math.Round(e.MonthlySalaryCents * cfg.SeveranceSalaries);
+                    if (_pendingFireId == e.Id)
+                        row.Add(B($"Confirmar ({Texts.Money(severance, false)})", () => { _pendingFireId = 0; _ctl.Run(() => sim.Execute(new FireEmployeeCommand(e.Id))); }, "btn", "small", "danger"));
+                    else
+                        row.Add(B("Demitir", () => { _pendingFireId = e.Id; _pendingFireUntil = Time.unscaledTime + 4f; _panelKey = null; _nextTick = 0f; }, "btn", "small"));
+                }
+                _panelScroll.Add(row);
+
+                void Refresh()
+                {
+                    var task = e.CurrentTaskId != 0 ? FindTask(s, e.CurrentTaskId) : null;
+                    double onboarding = WorkSystem.OnboardingFactor(cfg, e, sim.Now);
+                    string doing = task != null ? TaskTitle(s, task) : "sem tarefa";
+                    string ramp = onboarding < 0.999 ? $" · integração {Texts.Percent(onboarding)}" : string.Empty;
+                    detail.text = $"Habilidade {e.Skill} · {Texts.Money(FinanceSystem.MonthlyCost(cfg, e).Cents, false)}/mês{ramp} · {doing}";
+                    SetBar(fill, e.Energy / 100.0);
+                }
+                Refresh();
+                _refreshers.Add(Refresh);
+            }
+
+            _panelScroll.Add(L("Candidatos (novos currículos toda segunda-feira)", "section-title"));
+            if (s.Candidates.Count == 0) _panelScroll.Add(L("Nenhum candidato no momento.", "row-detail"));
+            bool canPay = CanAfford(sim, cfg.RecruitmentCostCents);
+            foreach (var cand in s.Candidates.OrderByDescending(c => c.Skill))
+            {
+                var c = cand;
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L(c.Name, "row-title"));
+                long total = (long)Math.Round(c.MonthlySalaryCents * (1 + cfg.PayrollChargesRate)) + cfg.EmployeeOverheadMonthlyCents;
+                main.Add(L($"Habilidade {c.Skill} · pede {Texts.Money(c.MonthlySalaryCents, false)} (custo total {Texts.Money(total, false)}/mês) · sai em {Texts.Days(Math.Max(0, c.ExpiresAtMinutes - s.NowMinutes))}", "row-detail"));
+                row.Add(main);
+                var hire = B($"Contratar ({Texts.Money(cfg.RecruitmentCostCents, false)})", () => _ctl.Run(() => sim.Execute(new HireCandidateCommand(c.Id))), "btn", "small", "primary");
+                hire.SetEnabled(!full && canPay);
+                hire.tooltip = full ? "Escritório lotado: mude para um espaço maior." : canPay ? string.Empty : "Caixa insuficiente.";
+                row.Add(hire);
+                _panelScroll.Add(row);
+            }
+            if (full) _panelScroll.Add(L("Escritório lotado: mude para um espaço maior na aba Escritório.", "row-detail", "warn"));
+        }
+
+        private void BuildOffice(Simulation sim)
+        {
+            var s = sim.State;
+            var tiers = sim.Config.OfficeTiers;
+            var current = tiers[Mathf.Clamp(s.OfficeTier, 0, tiers.Count - 1)];
+            _panelTitle.text = "Escritório";
+            _panelSubtitle.text = "Mais espaço permite contratar mais gente, mas o aluguel entra nas despesas todo mês.";
+            _panelScroll.Add(L("Atual: " + Texts.Office(current.Id), "section-title"));
+            Kv("Lugares", current.Capacity.ToString());
+            Kv("Aluguel", Texts.Money(current.MonthlyRentCents, false) + "/mês");
+            Kv("Ocupação", $"{s.Employees.Count}/{current.Capacity}");
+
+            var next = NextTier(sim);
+            if (next == null)
+            {
+                _panelScroll.Add(L("Você já está no maior espaço disponível.", "section-title"));
+                return;
+            }
+            _panelScroll.Add(L("Próximo: " + Texts.Office(next.Id), "section-title"));
+            Kv("Lugares", next.Capacity.ToString());
+            Kv("Aluguel", Texts.Money(next.MonthlyRentCents, false) + "/mês");
+            Kv("Custo da mudança", Texts.Money(next.UpgradeCostCents, false));
+            var button = B("Mudar de escritório", () => _ctl.Run(() => sim.Execute(new UpgradeOfficeCommand())), "btn", "primary", "menu-btn");
+            button.SetEnabled(s.CashCents >= next.UpgradeCostCents);
+            _panelScroll.Add(button);
+            if (s.CashCents < next.UpgradeCostCents) _panelScroll.Add(L($"Faltam {Texts.Money(next.UpgradeCostCents - s.CashCents, false)} em caixa.", "row-detail", "warn"));
+        }
+
+        private void BuildClients(Simulation sim)
+        {
+            var s = sim.State;
+            _panelTitle.text = "Clientes";
+            _panelSubtitle.text = "Satisfação cai com chamados fora do SLA e com Notas Técnicas vencidas; abaixo de 30, o cliente pode cancelar no início do mês. Satisfação média alta traz indicação (reputação).";
+            Kv("Clientes ativos", s.Clients.Count.ToString());
+            Kv("Receita recorrente", Texts.Money(Mrr(s), false) + "/mês");
+            Kv("Satisfação média", s.Clients.Count > 0 ? $"{AverageSatisfaction(s):0}" : "-");
+            Kv("Cancelaram até hoje", s.ChurnedClientsTotal.ToString());
+            if (!s.Product.IsMarketReady) _panelScroll.Add(L("O emissor ainda não está no mercado: termine o MVP no Backlog para começar a vender.", "row-detail", "warn"));
+
+            var tickets = new Dictionary<int, int>();
+            foreach (var t in s.Tasks)
+                if (t.Kind == TaskKind.Support && t.Status != TaskStatus.Done && t.ClientId != 0)
+                    tickets[t.ClientId] = tickets.TryGetValue(t.ClientId, out var n) ? n + 1 : 1;
+
+            _panelScroll.Add(L("Menos satisfeitos primeiro", "section-title"));
+            foreach (var c in s.Clients.OrderBy(c => c.Satisfaction).Take(MaxRows))
+            {
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L($"{c.Name} · {c.Satisfaction:0}", "row-title"));
+                int open = tickets.TryGetValue(c.Id, out var count) ? count : 0;
+                main.Add(L($"{Texts.Money(c.MonthlyFeeCents, false)}/mês · cliente desde {Texts.Date(new GameTime(c.SignedAtMinutes))} · {open} chamado(s) aberto(s)", "row-detail"));
+                var bar = Bar(out var fill);
+                SetBar(fill, c.Satisfaction / 100.0);
+                main.Add(bar);
+                row.Add(main);
+                _panelScroll.Add(row);
+            }
+        }
+
+        private void BuildFiscal(Simulation sim)
+        {
+            var s = sim.State;
+            _panelTitle.text = "Fisco: Notas Técnicas";
+            _panelSubtitle.text = "A SEFAZ publica Notas Técnicas com data de vigência. Se o emissor não estiver atualizado até lá, as notas dos clientes passam a ser rejeitadas: satisfação despenca, chamados disparam e a reputação cai.";
+            if (s.TechnicalNotes.Count == 0) _panelScroll.Add(L("Nenhuma Nota Técnica publicada ainda.", "row-detail"));
+            foreach (var n in s.TechnicalNotes.OrderByDescending(n => n.PublishedAtMinutes).Take(MaxRows))
+            {
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L($"NT {n.Code}: {Texts.Name(n.TemplateId)}", "row-title"));
+                string status;
+                string cls;
+                switch (n.Status)
+                {
+                    case TechnicalNoteStatus.Delivered: status = "entregue no prazo"; cls = "good"; break;
+                    case TechnicalNoteStatus.DeliveredLate: status = "entregue com atraso"; cls = "warn"; break;
+                    case TechnicalNoteStatus.Overdue: status = "VENCIDA: clientes com rejeição"; cls = "bad"; break;
+                    default: status = $"pendente · faltam {Texts.Days(Math.Max(0, n.EffectiveAtMinutes - s.NowMinutes))}"; cls = "warn"; break;
+                }
+                main.Add(L($"Publicada em {Texts.Date(new GameTime(n.PublishedAtMinutes))} · vigência {Texts.Date(new GameTime(n.EffectiveAtMinutes))}", "row-detail"));
+                main.Add(L(status, "row-detail", cls));
+                var task = FindTask(s, n.TaskId);
+                if (task != null && task.Status != TaskStatus.Done)
+                {
+                    var bar = Bar(out var fill);
+                    SetBar(fill, task.Progress / Math.Max(1e-9, task.EffortPoints), n.Status == TechnicalNoteStatus.Overdue ? "bad" : "warn");
+                    main.Add(bar);
+                }
+                row.Add(main);
+                _panelScroll.Add(row);
+            }
+        }
+
+        private void BuildFinance(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
+            _panelTitle.text = "Finanças";
+            _panelSubtitle.text = $"Fechamento no 1º dia de cada mês. Imposto simplificado: {Texts.Percent(cfg.RevenueTaxRate)} sobre a receita (Simples Nacional, Anexo III, 1ª faixa). Três meses seguidos no vermelho com caixa negativo levam à falência.";
+            long mrr = Mrr(s);
+            long taxes = (long)Math.Round(mrr * cfg.RevenueTaxRate);
+            var tier = cfg.OfficeTiers[Mathf.Clamp(s.OfficeTier, 0, cfg.OfficeTiers.Count - 1)];
+            long payroll = 0;
+            foreach (var e in s.Employees) payroll += FinanceSystem.MonthlyCost(cfg, e).Cents;
+            long costs = FinanceSystem.ProjectedMonthlyCosts(cfg, s).Cents;
+            long result = mrr - costs;
+
+            _panelScroll.Add(L("Projeção do mês", "section-title"));
+            Kv("Caixa", Texts.Money(s.CashCents), s.CashCents < 0 ? "bad" : null);
+            Kv("Receita recorrente", Texts.Money(mrr));
+            Kv("Impostos estimados", "-" + Texts.Money(taxes));
+            Kv("Aluguel", "-" + Texts.Money(tier.MonthlyRentCents));
+            Kv("Folha (salários, encargos, estrutura)", "-" + Texts.Money(payroll));
+            Kv("Resultado projetado", Texts.Money(result), result < 0 ? "bad" : "good");
+            if (result < 0 && s.CashCents > 0)
+                Kv("Fôlego de caixa", $"{s.CashCents / Math.Max(1, -result)} mês(es)", "warn");
+
+            _panelScroll.Add(L("Fechamentos desta sessão", "section-title"));
+            if (_ctl.MonthHistory.Count == 0) _panelScroll.Add(L("Nenhum mês fechado desde que o jogo foi aberto.", "row-detail"));
+            foreach (var m in _ctl.MonthHistory.Reverse().Take(24))
+            {
+                long net = m.Revenue.Cents - m.Expenses.Cents;
+                Kv($"{Texts.MonthYear(m.Year, m.Month)}: receita {Texts.Money(m.Revenue, false)} · despesas {Texts.Money(m.Expenses, false)}", Texts.Money(net, false), net < 0 ? "bad" : "good");
+            }
+        }
+
+        // ---------- menus em sobreposição ----------
+
+        public void ShowMainMenu(bool canContinue, string versionLine)
+        {
+            CloseOverlay();
+            SetHudVisible(false);
+            var overlay = E("overlay");
+            var card = E("menu-card");
+            overlay.Add(card);
+            card.Add(L("Fiscal Tycoon", "menu-title"));
+            card.Add(L("Monte uma software house de NF-e, conquiste clientes e sobreviva às Notas Técnicas da SEFAZ.", "menu-subtitle"));
+            card.Add(L("Nome da empresa", "field-label"));
+            var company = new TextField { value = "Nuvem Fiscal Sistemas", maxLength = 40 };
+            company.AddToClassList("text-field");
+            card.Add(company);
+            card.Add(L("Nome do fundador", "field-label"));
+            var founder = new TextField { value = "Você", maxLength = 30 };
+            founder.AddToClassList("text-field");
+            card.Add(founder);
+            var spacer = E();
+            spacer.style.height = 10;
+            card.Add(spacer);
+            card.Add(B("Nova campanha", () => _ctl.NewGame(company.value, founder.value), "btn", "primary", "menu-btn"));
+            var cont = B("Continuar", () => _ctl.ContinueGame(), "btn", "menu-btn");
+            cont.SetEnabled(canContinue);
+            card.Add(cont);
+            card.Add(B("Sair", () => _ctl.QuitGame(), "btn", "menu-btn"));
+            card.Add(L("Controles: WASD ou setas movem a câmera · Q/E giram · roda do mouse aproxima · botão do meio arrasta · clique num funcionário para ver o que ele faz · Espaço pausa · 1, 2, 3 mudam a velocidade · Esc abre o menu.", "menu-footer"));
+            card.Add(L(versionLine, "menu-footer"));
+            _overlayHost.Add(overlay);
+        }
+
+        public void ShowPauseMenu(bool canLoad)
+        {
+            CloseOverlay();
+            var overlay = E("overlay");
+            var card = E("menu-card");
+            overlay.Add(card);
+            card.Add(L("Pausado", "menu-title"));
+            card.Add(B("Continuar", () => _ctl.TogglePauseMenu(), "btn", "primary", "menu-btn"));
+            card.Add(B("Salvar", () => _ctl.SaveGame(), "btn", "menu-btn"));
+            var load = B("Carregar último save", () => _ctl.ContinueGame(), "btn", "menu-btn");
+            load.SetEnabled(canLoad);
+            card.Add(load);
+            card.Add(B("Salvar e voltar ao menu", () => _ctl.ReturnToMenu(save: true), "btn", "menu-btn"));
+            card.Add(B("Salvar e sair", () => _ctl.QuitGame(), "btn", "danger", "menu-btn"));
+            card.Add(L("O jogo também salva sozinho a cada fechamento de mês.", "menu-footer"));
+            _overlayHost.Add(overlay);
+        }
+
+        public void ShowGameOver(GameState s, bool canLoad)
+        {
+            CloseOverlay();
+            var overlay = E("overlay");
+            var card = E("menu-card");
+            overlay.Add(card);
+            card.Add(L("Falência", "menu-title"));
+            card.Add(L($"{s.CompanyName} encerrou as atividades em {Texts.Date(new GameTime(s.NowMinutes))}, com {s.Clients.Count} clientes e {s.Employees.Count} pessoas na equipe.", "menu-subtitle"));
+            var load = B("Carregar último save", () => _ctl.ContinueGame(), "btn", "primary", "menu-btn");
+            load.SetEnabled(canLoad);
+            card.Add(load);
+            card.Add(B("Voltar ao menu", () => _ctl.ReturnToMenu(save: false), "btn", "menu-btn"));
+            _overlayHost.Add(overlay);
+        }
+
+        public void CloseOverlay() => _overlayHost.Clear();
+
+        // ---------- utilitários de dados ----------
+
+        private static IEnumerable<TaskState> OpenTasks(GameState s) =>
+            s.Tasks.Where(t => t.Status != TaskStatus.Done)
+                .OrderByDescending(t => t.Priority)
+                .ThenBy(t => t.Kind == TaskKind.Regulatory ? 0 : 1)
+                .ThenBy(t => t.CreatedAtMinutes)
+                .ThenBy(t => t.Id);
+
+        private static string TaskTitle(GameState s, TaskState t)
+        {
+            string name = Texts.Name(t.DefinitionId);
+            if (t.ClientId != 0)
+            {
+                var c = s.Clients.Find(x => x.Id == t.ClientId);
+                if (c != null) name += " · " + c.Name;
+            }
+            return name;
+        }
+
+        private static TaskState FindTask(GameState s, int id)
+        {
+            if (id == 0) return null;
+            foreach (var t in s.Tasks) if (t.Id == id) return t;
+            return null;
+        }
+
+        private static long Mrr(GameState s)
+        {
+            long total = 0;
+            foreach (var c in s.Clients) total += c.MonthlyFeeCents;
+            return total;
+        }
+
+        private static double AverageSatisfaction(GameState s)
+        {
+            if (s.Clients.Count == 0) return 0;
+            double sum = 0;
+            foreach (var c in s.Clients) sum += c.Satisfaction;
+            return sum / s.Clients.Count;
+        }
+
+        private static OfficeTierDefinition NextTier(Simulation sim)
+        {
+            int next = sim.State.OfficeTier + 1;
+            return next < sim.Config.OfficeTiers.Count ? sim.Config.OfficeTiers[next] : null;
+        }
+
+        private static bool CanAfford(Simulation sim, long cents) => sim.State.CashCents >= cents;
+
+        // ---------- utilitários de UI ----------
+
+        private void AddNav(VisualElement nav, HudPanel panel, string text)
+        {
+            var b = B(text, () => Open(panel), "nav-btn");
+            _navButtons[panel] = b;
+            nav.Add(b);
+        }
+
+        private static Label Stat(VisualElement parent, string label)
+        {
+            var box = E("stat");
+            box.Add(L(label, "stat-label"));
+            var value = L("-", "stat-value");
+            box.Add(value);
+            parent.Add(box);
+            return value;
+        }
+
+        private void Kv(string key, string value, string valueClass = null)
+        {
+            var row = E("kv");
+            var k = L(key, "kv-key");
+            k.style.flexShrink = 1;
+            k.style.whiteSpace = WhiteSpace.Normal;
+            row.Add(k);
+            var v = L(value, "kv-value");
+            if (valueClass != null) v.AddToClassList(valueClass);
+            row.Add(v);
+            _panelScroll.Add(row);
+        }
+
+        private static Label Chip(TaskKind kind)
+        {
+            string cls = kind == TaskKind.Bug ? "bug" : kind == TaskKind.Regulatory ? "fiscal" : kind == TaskKind.Support ? "support" : "feature";
+            return L(Texts.Kind(kind), "chip", cls);
+        }
+
+        private static VisualElement Bar(out VisualElement fill)
+        {
+            var bar = E("bar");
+            fill = E("bar-fill");
+            bar.Add(fill);
+            return bar;
+        }
+
+        private static void SetBar(VisualElement fill, double fraction, string forcedClass = null)
+        {
+            double f = Math.Max(0, Math.Min(1, double.IsNaN(fraction) ? 0 : fraction));
+            fill.style.width = Length.Percent((float)(f * 100));
+            if (forcedClass != null)
+            {
+                fill.EnableInClassList("warn", forcedClass == "warn");
+                fill.EnableInClassList("bad", forcedClass == "bad");
+            }
+            else
+            {
+                fill.EnableInClassList("bad", f < 0.3);
+                fill.EnableInClassList("warn", f >= 0.3 && f < 0.6);
+            }
+        }
+
+        private static VisualElement E(params string[] classes)
+        {
+            var e = new VisualElement();
+            foreach (var c in classes) e.AddToClassList(c);
+            return e;
+        }
+
+        private static Label L(string text, params string[] classes)
+        {
+            var l = new Label(text);
+            foreach (var c in classes) l.AddToClassList(c);
+            return l;
+        }
+
+        private static Button B(string text, Action onClick, params string[] classes)
+        {
+            var b = new Button(onClick) { text = text };
+            foreach (var c in classes) b.AddToClassList(c);
+            return b;
+        }
+    }
+}

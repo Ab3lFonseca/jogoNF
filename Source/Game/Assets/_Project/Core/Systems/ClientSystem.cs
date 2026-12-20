@@ -7,15 +7,12 @@ using Game.Core.State;
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// Aquisição de clientes. Uma vez por dia, com o produto pronto para o mercado, há
-    /// chance de fechar um novo cliente, proporcional à reputação. O funil comercial
-    /// completo (leads, propostas, negociação) entra na Fase 1.
+    /// Aquisição de clientes. Uma vez por dia, com o produto pronto para o mercado, fecha em média
+    /// <c>base + reputação × k</c> clientes novos (parte inteira garantida, fração sorteada), com teto
+    /// diário. O funil comercial completo (leads, propostas, canal de contadores) vem depois.
     /// </summary>
     public sealed class ClientSystem : ISimulationSystem
     {
-        /// <summary>Teto da chance diária, para a reputação nunca garantir cliente todo dia.</summary>
-        public const double MaxDailyLeadChance = 0.95;
-
         private readonly GameState _state;
         private readonly SimulationConfig _config;
         private readonly EventBus _bus;
@@ -33,8 +30,15 @@ namespace Game.Core.Systems
         {
             if (!context.Now.IsStartOfDay || !_state.Product.IsMarketReady) return;
 
-            double chance = Math.Min(MaxDailyLeadChance, _config.BaseDailyLeadChance + _state.Reputation * _config.LeadChancePerReputation);
-            if (!_rng.Chance(chance)) return;
+            double expected = _config.BaseDailyLeadChance + _state.Reputation * _config.LeadChancePerReputation;
+            int leads = (int)Math.Floor(expected);
+            if (_rng.Chance(expected - leads)) leads++;
+            leads = Math.Min(leads, _config.MaxLeadsPerDay);
+            for (int i = 0; i < leads; i++) SignClient(context.Now);
+        }
+
+        private void SignClient(GameTime now)
+        {
 
             // Mensalidade em reais inteiros, dentro da faixa configurada.
             long minReais = _config.MinClientMonthlyFeeCents / 100;
@@ -46,10 +50,10 @@ namespace Game.Core.Systems
                 Id = _state.AllocateId(),
                 Name = ClientNameGenerator.Generate(_rng),
                 MonthlyFeeCents = Money.FromReais(feeReais).Cents,
-                SignedAtMinutes = context.Now.TotalMinutes,
+                SignedAtMinutes = now.TotalMinutes,
             };
             _state.Clients.Add(client);
-            _bus.Publish(new ClientSigned(context.Now, client.Id, new Money(client.MonthlyFeeCents)));
+            _bus.Publish(new ClientSigned(now, client.Id, new Money(client.MonthlyFeeCents)));
         }
     }
 

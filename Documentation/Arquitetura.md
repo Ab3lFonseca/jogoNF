@@ -55,9 +55,13 @@ Game.PlayMode.Tests ──► todos           (PlayMode)
 **Implementado hoje (2026-12-20, versão simplificada do fluxo acima).** Ordem fixa em `Simulation.cs`:
 `WorkSystem` (trabalho, maior prioridade primeiro) → `RegulatorySystem` (publica NTs, detecta entrega,
 vigência e atraso) → `BacklogGenerationSystem` (bugs diários e pedidos mensais de clientes) →
-`ClientSystem` (aquisição) → `CustomerSuccessSystem` (satisfação diária e churn no 1º minuto do mês) →
-`FinanceSystem` (fechamento). O churn roda antes do fechamento, então quem cancela não paga o mês.
-Chamados de suporte, contratos e SLA ainda não existem: as rejeições afetam a satisfação diretamente.
+`ClientSystem` (aquisição) → `RecruitmentSystem` (candidatos: renovação às segundas, expiração diária) →
+`CustomerSuccessSystem` (satisfação diária e churn no 1º minuto do mês) → `FinanceSystem` (fechamento:
+impostos, aluguel e folha com encargos). O churn roda antes do fechamento, então quem cancela não paga o mês.
+Desde 2026-12-20 há chamados de suporte por cliente, com SLA (`BacklogGenerationSystem` abre, `WorkSystem`
+resolve, `CustomerSuccessSystem` penaliza o atraso). Comandos do jogador (`HireCandidateCommand`,
+`FireEmployeeCommand`, `UpgradeOfficeCommand`, `SetTaskPriorityCommand`) rodam fora do tick e publicam
+seus eventos na hora (`Simulation.PublishNow`).
 Os sistemas leem o estado uns dos outros por funções estáticas puras (ex.: `RegulatorySystem.IsNonCompliant`),
 e o barramento de eventos serve à apresentação e aos relatórios.
 
@@ -68,13 +72,31 @@ e o barramento de eventos serve à apresentação e aos relatórios.
 
 O núcleo simula o progresso mesmo sem a apresentação. A posição 3D é cosmética, exceto pela ocupação de objetos, que o núcleo controla.
 
+**Implementado hoje (2026-12-20, camada jogável mínima, `Bootstrap/Presentation`):**
+
+| Classe | Papel |
+|---|---|
+| `GameController` | Relógio (pausa, 1×, 2×, 4×; noites e fins de semana 6× mais rápidos), ligação com o barramento, menus, salvamento |
+| `GameHud` | UI Toolkit montada em código: barra superior, alerta fiscal, 6 painéis, notificações, cartão do funcionário selecionado, menus |
+| `OfficeBuilder` | Monta o escritório do nível atual (mesas = capacidade, copa, descanso, quadro com a NT da vez) e gera o NavMesh |
+| `EmployeeDirector` / `EmployeeAvatar` | Um avatar por funcionário: chega às 9h, senta na mesa se tem tarefa, vai ao café com energia baixa, sai às 18h |
+| `CameraRig` | Visão de deus com pan, giro em passos de 45° e zoom |
+| `PlayTestRunner` | `--play-test`: joga pela mesma API dos botões, captura telas e reprova se houver erro no log |
+
+Os painéis só são reconstruídos quando muda a "chave de estrutura" (ids, prioridades, responsáveis); fora isso,
+barras e textos são atualizados no lugar, para não destruir um botão no meio de um clique. A camada 1 (Utility AI)
+ainda não existe: o avatar só reflete o estado do núcleo.
+
 ## 6. Save/load
 
 - Arquivo JSON (System.Text.Json se estiver disponível no runtime da Unity; senão, `Newtonsoft.Json` via pacote oficial `com.unity.nuget.newtonsoft-json`) com `schemaVersion`.
 - Migrações encadeadas `v1 → v2 → …`, testadas com saves de fixture. Ficam em
-  `Infrastructure/Save/SaveMigrations.cs` e são registradas por padrão no `JsonSaveSerializer`. Esquema atual: **v2**
+  `Infrastructure/Save/SaveMigrations.cs` e são registradas por padrão no `JsonSaveSerializer`. Esquema atual: **v3**
   (v1→v2 acrescenta satisfação de clientes, prioridade e origem das tarefas, Notas Técnicas, agenda do fisco e
-  contador de churn). Uma migração publicada nunca é alterada: cria-se a próxima.
+  contador de churn; v2→v3 acrescenta nível de escritório, candidatos, data de contratação, cliente do chamado e
+  data de conclusão das tarefas). Uma migração publicada nunca é alterada: cria-se a próxima.
+- Slot único `slot1`, com salvamento automático a cada fechamento de mês e ao fechar o jogo. O teste automatizado
+  da interface usa o slot `playtest`.
 - Escrita atômica: grava `arquivo.tmp`, valida e renomeia. Mantém um `.bak` do save anterior.
 - Local: `Application.persistentDataPath/saves/` (nunca na pasta de instalação).
 

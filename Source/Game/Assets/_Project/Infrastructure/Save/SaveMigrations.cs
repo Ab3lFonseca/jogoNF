@@ -14,6 +14,7 @@ namespace Game.Infrastructure.Save
         {
             if (serializer == null) throw new ArgumentNullException(nameof(serializer));
             serializer.RegisterMigration(1, V1ToV2);
+            serializer.RegisterMigration(2, V2ToV3);
         }
 
         /// <summary>
@@ -47,6 +48,39 @@ namespace Game.Infrastructure.Save
             if (state["TechnicalNotes"] == null) state["TechnicalNotes"] = new JArray();
             if (state["NextTechnicalNoteAtMinutes"] == null) state["NextTechnicalNoteAtMinutes"] = 0;
             if (state["ChurnedClientsTotal"] == null) state["ChurnedClientsTotal"] = 0;
+        }
+
+        /// <summary>
+        /// v2 → v3: escritório (garagem), candidatos (vazio: a próxima leva chega na segunda-feira),
+        /// data de contratação dos funcionários, data de conclusão e cliente de origem das tarefas.
+        /// Tarefas já concluídas recebem a data atual como conclusão, para entrarem na poda normal.
+        /// </summary>
+        public static void V2ToV3(JObject root)
+        {
+            if (!(root["State"] is JObject state)) throw new Core.Save.SaveFormatException("Save v2 sem estado.");
+            long now = state["NowMinutes"]?.Value<long>() ?? 0;
+
+            if (state["OfficeTier"] == null) state["OfficeTier"] = 0;
+            if (state["Candidates"] == null) state["Candidates"] = new JArray();
+
+            if (state["Employees"] is JArray employees)
+                foreach (var e in employees)
+                    if (e is JObject employee && employee["HiredAtMinutes"] == null) employee["HiredAtMinutes"] = 0;
+
+            if (state["Tasks"] is JArray tasks)
+            {
+                foreach (var t in tasks)
+                {
+                    if (!(t is JObject task)) continue;
+                    if (task["ClientId"] == null) task["ClientId"] = 0;
+                    if (task["CompletedAtMinutes"] == null)
+                    {
+                        bool done = string.Equals(task["Status"]?.ToString(), "Done", StringComparison.OrdinalIgnoreCase)
+                                    || (task["Status"]?.Type == JTokenType.Integer && task["Status"].Value<int>() == (int)TaskStatus.Done);
+                        task["CompletedAtMinutes"] = done ? now : 0;
+                    }
+                }
+            }
         }
 
         /// <summary>O enum é gravado como texto (StringEnumConverter), mas aceita número por robustez.</summary>

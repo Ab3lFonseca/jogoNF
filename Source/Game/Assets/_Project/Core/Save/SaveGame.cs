@@ -13,9 +13,10 @@ namespace Game.Core.Save
     {
         /// <summary>
         /// Histórico: v1 = spike da Fase 0. v2 = satisfação de clientes, prioridade e origem das tarefas,
-        /// Notas Técnicas, agenda do fisco e contador de churn.
+        /// Notas Técnicas, agenda do fisco e contador de churn. v3 = escritório, candidatos, data de contratação,
+        /// cliente de origem e data de conclusão das tarefas (chamados de suporte e poda).
         /// </summary>
-        public const int CurrentSchemaVersion = 2;
+        public const int CurrentSchemaVersion = 3;
 
         public int SchemaVersion = CurrentSchemaVersion;
         /// <summary>Versão do jogo que gravou o arquivo (diagnóstico; não usada para compatibilidade).</summary>

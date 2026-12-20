@@ -7,9 +7,8 @@ using Game.Core.State;
 namespace Game.Core.Systems
 {
     /// <summary>
-    /// Expediente, energia e progresso das tarefas de desenvolvimento. Quem está sem tarefa
-    /// pega a próxima aberta, na ordem do backlog. A priorização pelo jogador e pelo gerente
-    /// de projetos entra na Fase 1.
+    /// Expediente, energia e progresso das tarefas. Quem está sem tarefa pega a aberta de maior
+    /// prioridade (empate: a mais antiga). Contratados recentes rendem menos durante a integração.
     /// </summary>
     public sealed class WorkSystem : ISimulationSystem
     {
@@ -43,11 +42,22 @@ namespace Game.Core.Systems
             if (task == null) return; // ocioso: nada no backlog
 
             double energyFactor = _config.MinEnergyProductivity + (1.0 - _config.MinEnergyProductivity) * (employee.Energy / 100.0);
-            double points = _config.PointsPerMinuteAtFullSkill * (employee.Skill / 100.0) * energyFactor;
+            double points = _config.PointsPerMinuteAtFullSkill * (employee.Skill / 100.0) * energyFactor
+                * OnboardingFactor(_config, employee, now);
             task.Progress += points;
             employee.Energy = Math.Max(0.0, employee.Energy - _config.EnergyDrainPerWorkMinute);
 
             if (task.Progress >= task.EffortPoints) Complete(task, employee, now);
+        }
+
+        /// <summary>Fração da produtividade plena durante a integração. O fundador não passa por integração.</summary>
+        public static double OnboardingFactor(SimulationConfig config, EmployeeState employee, GameTime now)
+        {
+            if (employee.IsFounder || config.OnboardingDays == 0) return 1.0;
+            double days = (now.TotalMinutes - employee.HiredAtMinutes) / (double)GameTime.MinutesPerDay;
+            if (days >= config.OnboardingDays) return 1.0;
+            if (days <= 0) return config.OnboardingStartProductivity;
+            return config.OnboardingStartProductivity + (1.0 - config.OnboardingStartProductivity) * days / config.OnboardingDays;
         }
 
         private TaskState ResolveTask(EmployeeState employee)
@@ -79,6 +89,7 @@ namespace Game.Core.Systems
         {
             task.Progress = task.EffortPoints;
             task.Status = TaskStatus.Done;
+            task.CompletedAtMinutes = now.TotalMinutes;
             task.AssigneeId = 0;
             employee.CurrentTaskId = 0;
             _bus.Publish(new TaskCompleted(now, task.Id, task.DefinitionId, employee.Id));
@@ -96,6 +107,13 @@ namespace Game.Core.Systems
             {
                 product.IsMarketReady = true;
                 _bus.Publish(new ProductBecameMarketReady(now));
+            }
+
+            if (task.Kind == TaskKind.Support && task.ClientId != 0
+                && now.TotalMinutes - task.CreatedAtMinutes <= (long)_config.SupportSlaDays * GameTime.MinutesPerDay)
+            {
+                var client = _state.Clients.Find(c => c.Id == task.ClientId);
+                if (client != null) client.Satisfaction = Math.Min(100.0, client.Satisfaction + _config.SatisfactionBonusPerTicketResolvedInSla);
             }
 
             if (task.IsClientRequest)

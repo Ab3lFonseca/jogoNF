@@ -34,6 +34,11 @@ namespace Game.Core.State
         /// <summary>Clientes perdidos desde o início da campanha (esquema v2).</summary>
         public int ChurnedClientsTotal;
 
+        /// <summary>Índice em <c>SimulationConfig.OfficeTiers</c>: 0 = garagem (esquema v3).</summary>
+        public int OfficeTier;
+        /// <summary>Candidatos disponíveis para contratação nesta semana (esquema v3).</summary>
+        public List<CandidateState> Candidates = new List<CandidateState>();
+
         public int AllocateId() => NextId++;
     }
 
@@ -87,6 +92,19 @@ namespace Game.Core.State
         public long MonthlySalaryCents;
         /// <summary>0 = sem tarefa.</summary>
         public int CurrentTaskId;
+        /// <summary>Contratação; a produtividade sobe durante o período de integração (esquema v3).</summary>
+        public long HiredAtMinutes;
+    }
+
+    [Serializable]
+    public sealed class CandidateState
+    {
+        public int Id;
+        public string Name = string.Empty;
+        public int Skill;
+        /// <summary>Salário pedido (bruto, sem encargos).</summary>
+        public long MonthlySalaryCents;
+        public long ExpiresAtMinutes;
     }
 
     public enum TaskKind
@@ -94,6 +112,8 @@ namespace Game.Core.State
         Feature = 0,
         Bug = 1,
         Regulatory = 2,
+        /// <summary>Chamado de suporte de um cliente específico (esquema v3).</summary>
+        Support = 3,
     }
 
     public enum TaskStatus
@@ -122,6 +142,10 @@ namespace Game.Core.State
         /// <summary>Pedido de cliente: a entrega aumenta a satisfação da carteira (esquema v2).</summary>
         public bool IsClientRequest;
         public long CreatedAtMinutes;
+        /// <summary>0 = ainda não concluída (esquema v3).</summary>
+        public long CompletedAtMinutes;
+        /// <summary>Cliente que abriu o chamado; 0 = não é de um cliente específico (esquema v3).</summary>
+        public int ClientId;
 
         public static int DefaultPriority(TaskKind kind)
         {
@@ -129,6 +153,7 @@ namespace Game.Core.State
             {
                 case TaskKind.Regulatory: return 3;
                 case TaskKind.Bug: return 2;
+                case TaskKind.Support: return 2;
                 default: return 1;
             }
         }

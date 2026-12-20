@@ -30,14 +30,72 @@ namespace Game.Core.Config
         public int StartingReputation = 10;
         public int FounderSkill = 40;
         public long FounderMonthlySalaryCents = Money.FromReais(3_000).Cents;
-        public long FixedMonthlyCostsCents = Money.FromReais(500).Cents;
+        /// <summary>Custo mensal por funcionário além do salário: equipamento, licenças, benefícios.</summary>
+        public long EmployeeOverheadMonthlyCents = Money.FromReais(400).Cents;
+        /// <summary>
+        /// Encargos sobre a folha dos contratados (não sobre o pró-labore do fundador). Simplificação:
+        /// no Simples Nacional a contribuição patronal varia por anexo; 35% cobre FGTS, férias, 13º e provisões.
+        /// </summary>
+        public double PayrollChargesRate = 0.35;
+        /// <summary>
+        /// Imposto sobre a receita bruta. Simplificação do Simples Nacional, Anexo III, 1ª faixa (alíquota
+        /// nominal de 6%). Faixas progressivas e Fator R ficam para depois.
+        /// </summary>
+        public double RevenueTaxRate = 0.06;
+
+        // Escritório: capacidade inclui o fundador. Aluguel inclui internet, energia e servidor.
+        public List<OfficeTierDefinition> OfficeTiers = new List<OfficeTierDefinition>
+        {
+            new OfficeTierDefinition("office.garagem", 2, Money.FromReais(500).Cents, 0),
+            new OfficeTierDefinition("office.sala", 6, Money.FromReais(2_500).Cents, Money.FromReais(8_000).Cents),
+            new OfficeTierDefinition("office.escritorio", 20, Money.FromReais(9_000).Cents, Money.FromReais(40_000).Cents),
+            new OfficeTierDefinition("office.andar", 60, Money.FromReais(30_000).Cents, Money.FromReais(150_000).Cents),
+            new OfficeTierDefinition("office.predio", 200, Money.FromReais(90_000).Cents, Money.FromReais(600_000).Cents),
+        };
+
+        // Recrutamento
+        public int CandidatePoolSize = 3;
+        public int CandidateLifetimeDays = 7;
+        public int CandidateMinSkill = 20;
+        public int CandidateMaxSkill = 85;
+        public long SalaryBaseCents = Money.FromReais(2_000).Cents;
+        public long SalaryPerSkillPointCents = Money.FromReais(60).Cents;
+        /// <summary>Variação do salário pedido em torno do valor de mercado (fração).</summary>
+        public double SalaryJitter = 0.10;
+        /// <summary>Custo do processo seletivo, pago na contratação.</summary>
+        public long RecruitmentCostCents = Money.FromReais(1_000).Cents;
+        public int OnboardingDays = 20;
+        /// <summary>Produtividade no primeiro dia (fração); sobe linearmente até 1 no fim da integração.</summary>
+        public double OnboardingStartProductivity = 0.4;
+        /// <summary>Rescisão paga na demissão, em salários (simplificação de aviso prévio + multa do FGTS).</summary>
+        public double SeveranceSalaries = 1.5;
+
+        // Suporte
+        public double TicketDailyChancePerClient = 0.02;
+        /// <summary>Chance extra diária por cliente enquanto há Nota Técnica vencida (rejeições geram chamados).</summary>
+        public double TicketExtraChanceWhileNonCompliant = 0.25;
+        public int TicketMaxPerDay = 20;
+        public int TicketMinEffort = 30;
+        public int TicketMaxEffort = 120;
+        public int SupportSlaDays = 3;
+        /// <summary>Queda diária de satisfação do cliente por chamado dele fora do SLA.</summary>
+        public double SatisfactionPenaltyPerOverdueTicketPerDay = 1.5;
+        public double MaxSatisfactionPenaltyFromTicketsPerDay = 5.0;
+        public double SatisfactionBonusPerTicketResolvedInSla = 1.0;
+
+        /// <summary>Tarefas concluídas há mais que isso saem do estado (o save não cresce para sempre).</summary>
+        public int CompletedTaskRetentionDays = 30;
 
         // Clientes
-        public double BaseDailyLeadChance = 0.10;
-        /// <summary>Chance extra diária por ponto de reputação.</summary>
-        public double LeadChancePerReputation = 0.004;
-        public long MinClientMonthlyFeeCents = Money.FromReais(120).Cents;
-        public long MaxClientMonthlyFeeCents = Money.FromReais(300).Cents;
+        /// <summary>Clientes novos esperados por dia (pode passar de 1: a parte inteira é garantida, a fração é sorteada).</summary>
+        public double BaseDailyLeadChance = 0.15;
+        /// <summary>Clientes novos esperados a mais, por dia, por ponto de reputação.</summary>
+        public double LeadChancePerReputation = 0.012;
+        public int MaxLeadsPerDay = 5;
+        public long MinClientMonthlyFeeCents = Money.FromReais(150).Cents;
+        public long MaxClientMonthlyFeeCents = Money.FromReais(400).Cents;
+        /// <summary>Com satisfação média da carteira acima disto no fechamento, a reputação sobe 1 (boca a boca).</summary>
+        public double ReputationRecoverySatisfaction = 70.0;
         public int ReputationGainPerRelease = 2;
 
         // Falência
@@ -125,6 +183,8 @@ namespace Game.Core.Config
                 throw new InvalidOperationException("Expediente inválido.");
             if (MinEnergyProductivity < 0 || MinEnergyProductivity > 1)
                 throw new InvalidOperationException("MinEnergyProductivity deve estar entre 0 e 1.");
+            if (BaseDailyLeadChance < 0 || LeadChancePerReputation < 0 || MaxLeadsPerDay < 0)
+                throw new InvalidOperationException("Parâmetros de captação inválidos.");
             if (MinClientMonthlyFeeCents <= 0 || MaxClientMonthlyFeeCents < MinClientMonthlyFeeCents)
                 throw new InvalidOperationException("Faixa de mensalidade inválida.");
             if (BankruptcyAfterNegativeMonths < 1)
@@ -148,6 +208,32 @@ namespace Game.Core.Config
                 throw new InvalidOperationException("ChurnSatisfactionThreshold deve estar em (0, 100].");
             if (TechnicalNoteTemplates == null || TechnicalNoteTemplates.Count == 0)
                 throw new InvalidOperationException("Sem modelos de Nota Técnica.");
+
+            if (OfficeTiers == null || OfficeTiers.Count == 0) throw new InvalidOperationException("Sem níveis de escritório.");
+            for (int i = 0; i < OfficeTiers.Count; i++)
+            {
+                var o = OfficeTiers[i];
+                if (o == null || string.IsNullOrWhiteSpace(o.Id)) throw new InvalidOperationException($"Escritório {i} sem Id.");
+                if (o.Capacity < 1 || o.MonthlyRentCents < 0 || o.UpgradeCostCents < 0)
+                    throw new InvalidOperationException($"Escritório {o.Id} inválido.");
+                if (i > 0 && o.Capacity <= OfficeTiers[i - 1].Capacity)
+                    throw new InvalidOperationException($"Capacidade do escritório {o.Id} precisa crescer.");
+            }
+            RequireRange(CandidateMinSkill, CandidateMaxSkill, "habilidade de candidatos");
+            RequireRange(TicketMinEffort, TicketMaxEffort, "esforço de chamado");
+            if (CandidateMaxSkill > 100) throw new InvalidOperationException("CandidateMaxSkill deve ser <= 100.");
+            if (CandidatePoolSize < 0 || CandidateLifetimeDays < 1 || OnboardingDays < 0 || SupportSlaDays < 1 || CompletedTaskRetentionDays < 1)
+                throw new InvalidOperationException("Parâmetros de recrutamento/suporte inválidos.");
+            if (SalaryBaseCents <= 0 || SalaryPerSkillPointCents < 0 || RecruitmentCostCents < 0 || EmployeeOverheadMonthlyCents < 0)
+                throw new InvalidOperationException("Custos de pessoal inválidos.");
+            if (SalaryJitter < 0 || SalaryJitter >= 1) throw new InvalidOperationException("SalaryJitter deve estar em [0, 1).");
+            if (OnboardingStartProductivity <= 0 || OnboardingStartProductivity > 1) throw new InvalidOperationException("OnboardingStartProductivity deve estar em (0, 1].");
+            if (SeveranceSalaries < 0) throw new InvalidOperationException("SeveranceSalaries deve ser >= 0.");
+            RequireProbability(PayrollChargesRate, nameof(PayrollChargesRate));
+            RequireProbability(RevenueTaxRate, nameof(RevenueTaxRate));
+            RequireProbability(TicketDailyChancePerClient, nameof(TicketDailyChancePerClient));
+            RequireProbability(TicketExtraChanceWhileNonCompliant, nameof(TicketExtraChanceWhileNonCompliant));
+            if (TicketMaxPerDay < 0) throw new InvalidOperationException("TicketMaxPerDay deve ser >= 0.");
         }
 
         private static void ValidateDefinition(TaskDefinition t, HashSet<string> ids)
@@ -165,6 +251,28 @@ namespace Game.Core.Config
         private static void RequireProbability(double p, string what)
         {
             if (p < 0 || p > 1) throw new InvalidOperationException($"{what} deve estar entre 0 e 1.");
+        }
+    }
+
+    /// <summary>Nível de escritório. O nome exibido vem da localização pela chave <see cref="Id"/>.</summary>
+    [Serializable]
+    public sealed class OfficeTierDefinition
+    {
+        public string Id;
+        /// <summary>Quantas pessoas cabem, fundador incluído.</summary>
+        public int Capacity;
+        public long MonthlyRentCents;
+        /// <summary>Custo único para mudar para este nível (obra, mudança, mobília).</summary>
+        public long UpgradeCostCents;
+
+        public OfficeTierDefinition() { }
+
+        public OfficeTierDefinition(string id, int capacity, long monthlyRentCents, long upgradeCostCents)
+        {
+            Id = id;
+            Capacity = capacity;
+            MonthlyRentCents = monthlyRentCents;
+            UpgradeCostCents = upgradeCostCents;
         }
     }
 

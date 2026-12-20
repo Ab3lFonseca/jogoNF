@@ -139,10 +139,21 @@ function Assert-WindowsModule([string]$UnityExe) {
     }
 }
 
+function Resolve-DotNet {
+    # PATH pode estar desatualizado na sessão (SDK instalado depois de abrir o terminal).
+    $cmd = Get-Command dotnet -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($candidate in @((Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'), (Join-Path $env:USERPROFILE '.dotnet\dotnet.exe'))) {
+        if (Test-Path $candidate) { return $candidate }
+    }
+    return $null
+}
+
 function Invoke-CoreTests([string]$LogDir) {
-    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { Fail 10 '.NET SDK não encontrado (necessário para os testes do núcleo).' }
+$dotnet = Resolve-DotNet
+    if (-not $dotnet) { Fail 10 '.NET SDK não encontrado (necessário para os testes do núcleo).' }
     $log = Join-Path $LogDir 'core-tests.log'
-    & dotnet test $DotNetSln --nologo --configuration Release *>&1 | Tee-Object -FilePath $log | Out-Host
+    & $dotnet test $DotNetSln --nologo --configuration Release *>&1 | Tee-Object -FilePath $log | Out-Host
     if ($LASTEXITCODE -ne 0) { Fail 20 "Testes do núcleo falharam. Log: $log" }
 }
 

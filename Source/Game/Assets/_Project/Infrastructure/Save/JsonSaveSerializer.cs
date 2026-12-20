@@ -108,9 +108,12 @@ namespace Game.Infrastructure.Save
             var s = save.State;
             if (s.NowMinutes < 0) throw new SaveFormatException("Tempo de jogo negativo.");
             if (s.RngState == 0) throw new SaveFormatException("Estado do gerador aleatório inválido.");
-            if (s.Employees == null || s.Tasks == null || s.Clients == null || s.Product == null || s.TechnicalNotes == null)
+            if (s.Employees == null || s.Tasks == null || s.Clients == null || s.Product == null || s.TechnicalNotes == null || s.Candidates == null)
                 throw new SaveFormatException("Coleções obrigatórias ausentes no save.");
             if (s.Reputation < 0 || s.Reputation > 100) throw new SaveFormatException("Reputação fora de 0–100.");
+            if (s.OfficeTier < 0) throw new SaveFormatException("Nível de escritório inválido.");
+            if (s.Employees.Count == 0 || !s.Employees.Exists(e => e != null && e.IsFounder))
+                throw new SaveFormatException("Save sem fundador.");
             foreach (var c in s.Clients)
             {
                 if (c == null || double.IsNaN(c.Satisfaction) || c.Satisfaction < 0 || c.Satisfaction > 100)

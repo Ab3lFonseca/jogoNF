@@ -50,6 +50,11 @@ namespace Game.Core
                 });
             }
 
+            // Primeira leva de candidatos já no dia 1 (as seguintes chegam às segundas-feiras).
+            var rng = new DeterministicRandom(1) { State = state.RngState };
+            Systems.RecruitmentSystem.Refresh(state, config, rng, new GameTime(0));
+            state.RngState = rng.State;
+
             return state;
         }
     }

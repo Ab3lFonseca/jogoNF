@@ -1,0 +1,194 @@
+﻿using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Game.Core;
+using UnityEngine;
+
+namespace Game.Bootstrap.Presentation
+{
+    /// <summary>
+    /// Teste automatizado da camada jogável no executável (--play-test): cria campanha pela mesma
+    /// API dos botões, contrata, acelera o tempo, abre cada painel, muda de escritório, salva,
+    /// volta ao menu e carrega. Captura telas e falha se houver erro ou exceção no log.
+    /// Usa o slot "playtest" para não tocar no save do jogador.
+    /// </summary>
+    public sealed class PlayTestRunner : MonoBehaviour
+    {
+        private GameController _ctl;
+        private string _reportPath;
+        private string _screenshotDir;
+        private readonly List<string> _steps = new List<string>();
+        private readonly List<string> _failures = new List<string>();
+        private int _errorsLogged;
+
+        public void Configure(GameController controller, string reportPath, string screenshotDir)
+        {
+            _ctl = controller;
+            _ctl.SlotName = "playtest";
+            _reportPath = string.IsNullOrEmpty(reportPath) ? Path.Combine(Application.persistentDataPath, "play-test.txt") : reportPath;
+            _screenshotDir = screenshotDir;
+            Application.logMessageReceived += OnLog;
+            StartCoroutine(Run());
+        }
+
+        private void OnDestroy() => Application.logMessageReceived -= OnLog;
+
+        private void OnLog(string condition, string stackTrace, LogType type)
+        {
+            if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
+            _errorsLogged++;
+            if (_failures.Count < 20) _failures.Add($"log {type}: {condition}");
+        }
+
+        private IEnumerator Run()
+        {
+            yield return Wait(6f); // splash "Made with Unity" (licença Personal) termina com fade
+            yield return Shot("00-menu");
+
+            _ctl.NewGame("Play Test Sistemas", "Ana Teste");
+            Check(_ctl.Simulation != null, "campanha criada");
+            if (_ctl.Simulation == null) { Finish(); yield break; }
+            var sim = _ctl.Simulation;
+            Check(sim.State.Candidates.Count > 0, "candidatos disponíveis");
+            if (sim.State.Candidates.Count > 0)
+            {
+                int id = sim.State.Candidates[0].Id;
+                Check(_ctl.Run(() => sim.Execute(new HireCandidateCommand(id))), "contratação pela HUD");
+            }
+            Check(sim.State.Employees.Count == 2, "equipe com 2 pessoas");
+
+            _ctl.SetSpeed(3);
+            yield return WaitUntilWorkHours(sim, 40f);
+            _ctl.SetSpeed(1);
+            yield return Wait(4f); // tempo para os avatares chegarem às mesas
+            yield return Shot("01-escritorio");
+            int seated = CountActiveAvatars();
+            Check(seated >= 1, $"avatares em cena ({seated})");
+
+            var panels = new[] { HudPanel.Backlog, HudPanel.Team, HudPanel.Office, HudPanel.Clients, HudPanel.Fiscal, HudPanel.Finance };
+            for (int i = 0; i < panels.Length; i++)
+            {
+                _ctl.Hud.Open(panels[i]);
+                yield return Wait(0.6f);
+                yield return Shot($"0{i + 2}-painel-{panels[i].ToString().ToLowerInvariant()}");
+            }
+            _ctl.Hud.Open(HudPanel.None);
+
+            long before = sim.State.NowMinutes;
+            _ctl.SetSpeed(3);
+            yield return Wait(8f);
+            Check(sim.State.NowMinutes > before, "o relógio avança na velocidade 4×");
+
+            bool upgraded = _ctl.Run(() => sim.Execute(new UpgradeOfficeCommand()));
+            Check(upgraded && sim.State.OfficeTier == 1, "mudança de escritório");
+            _ctl.SetSpeed(3);
+            yield return WaitUntilWorkHours(sim, 40f);
+            _ctl.SetSpeed(1);
+            yield return Wait(4f);
+            Check(_ctl.Layout != null && _ctl.Layout.Seats.Count == sim.OfficeCapacity, "escritório reconstruído com mesas = capacidade");
+            yield return Shot("08-sala-comercial");
+
+            long savedAt = sim.State.NowMinutes;
+            _ctl.SetSpeed(0);
+            _ctl.SaveGame();
+            _ctl.ReturnToMenu(save: false);
+            yield return Wait(0.5f);
+            Check(_ctl.Simulation == null, "voltou ao menu");
+            _ctl.ContinueGame();
+            Check(_ctl.Simulation != null && _ctl.Simulation.State.NowMinutes == savedAt, "carregou o save no mesmo instante");
+            Check(_ctl.Simulation != null && _ctl.Simulation.State.OfficeTier == 1, "save preserva o escritório");
+            yield return Wait(1f);
+
+            _ctl.TogglePauseMenu();
+            yield return Wait(0.4f);
+            yield return Shot("09-pausa");
+            _ctl.TogglePauseMenu();
+            Finish();
+        }
+
+        private IEnumerator WaitUntilWorkHours(Simulation sim, float timeout)
+        {
+            float end = Time.unscaledTime + timeout;
+            while (Time.unscaledTime < end)
+            {
+                var now = sim.Now;
+                if (!now.IsWeekend && now.Hour >= sim.Config.WorkStartHour + 1 && now.Hour < sim.Config.WorkEndHour - 2) yield break;
+                yield return null;
+            }
+            Check(false, "chegou ao horário comercial dentro do tempo limite");
+        }
+
+        private int CountActiveAvatars()
+        {
+            int n = 0;
+            foreach (var a in _ctl.Employees.GetComponentsInChildren<EmployeeAvatar>())
+            {
+                var r = a.GetComponentInChildren<Renderer>();
+                if (r != null && r.enabled) n++;
+            }
+            return n;
+        }
+
+        private static IEnumerator Wait(float seconds)
+        {
+            float end = Time.unscaledTime + seconds;
+            while (Time.unscaledTime < end) yield return null;
+        }
+
+        private IEnumerator Shot(string name)
+        {
+            if (string.IsNullOrEmpty(_screenshotDir)) yield break;
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                Directory.CreateDirectory(_screenshotDir);
+                var tex = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(_screenshotDir, name + ".png"), tex.EncodeToPNG());
+                Destroy(tex);
+                _steps.Add("captura " + name);
+            }
+            catch (Exception ex)
+            {
+                _failures.Add($"captura {name}: {ex.Message}");
+            }
+        }
+
+        private void Check(bool ok, string what)
+        {
+            _steps.Add((ok ? "OK   " : "FALHA ") + what);
+            if (!ok) _failures.Add(what);
+            Debug.Log($"[PlayTest] {(ok ? "OK" : "FALHA")}: {what}");
+        }
+
+        private void Finish()
+        {
+            bool passed = _failures.Count == 0 && _errorsLogged == 0;
+            var sb = new StringBuilder();
+            sb.AppendLine($"play-test {(passed ? "PASSOU" : "FALHOU")}");
+            sb.AppendLine($"erros no log: {_errorsLogged}");
+            foreach (var s in _steps) sb.AppendLine(s);
+            if (_failures.Count > 0)
+            {
+                sb.AppendLine("falhas:");
+                foreach (var f in _failures) sb.AppendLine("  " + f);
+            }
+            try
+            {
+                string dir = Path.GetDirectoryName(Path.GetFullPath(_reportPath));
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(_reportPath, sb.ToString(), new UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[PlayTest] Falha ao gravar relatório: {ex}");
+            }
+            Debug.Log($"[PlayTest] {(passed ? "PASSOU" : "FALHOU")} · relatório em {_reportPath}");
+            Application.Quit(passed ? 0 : 1);
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#endif
+        }
+    }
+}

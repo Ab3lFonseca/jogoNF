@@ -3,7 +3,47 @@
 Jogo 3D de simulação e gestão empresarial para Windows. Você funda uma software house de documentos
 fiscais eletrônicos brasileiros e a transforma numa grande empresa de tecnologia fiscal.
 
-**Estado atual:** Fase 0 (pré-produção). Ainda não existe build jogável.
+**Estado atual:** protótipo jogável para testes na máquina do desenvolvedor (sem Steam). Já existem:
+- o escritório 3D com funcionários animados;
+- o backlog com prioridades;
+- contratação, demissão e mudança de escritório;
+- clientes com satisfação, suporte com SLA e Notas Técnicas com prazo;
+- finanças com folha, aluguel e impostos;
+- salvamento.
+
+Ainda faltam áudio, inglês, árvore de progressão e destinos para o caixa no fim de jogo.
+
+## Como jogar
+
+```powershell
+.\Scripts\Build-Windows.ps1 -Configuration Development
+.\Build\Windows\FiscalTycoon.exe
+```
+
+Controles:
+
+| Ação | Comando |
+|---|---|
+| Mover a câmera | WASD ou setas |
+| Girar a câmera | Q / E |
+| Zoom | Roda do mouse |
+| Arrastar a câmera | Botão do meio |
+| Ver o que um funcionário faz | Clique nele |
+| Pausar | Espaço |
+| Velocidade | 1, 2, 3 |
+| Salvar | F5 |
+| Menu | Esc |
+
+O jogo salva sozinho a cada fechamento de mês e ao sair. Os saves ficam em
+`%USERPROFILE%\AppData\LocalLow\<empresa>\Fiscal Tycoon\saves`.
+
+Teste automatizado da interface no executável: joga pela HUD, captura telas e reprova se houver erro no log.
+
+```powershell
+.\Build\Windows\FiscalTycoon.exe -screen-fullscreen 0 --play-test --play-report Logs\play.txt --play-screenshots Logs\play
+```
+
+Os modelos 3D são CC0 (Kenney). Veja [CREDITS.md](CREDITS.md).
 
 ## Estrutura
 

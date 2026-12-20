@@ -87,7 +87,11 @@ namespace Game.Core.Tests
             var jan = closings[0];
             Assert.That(jan.Year, Is.EqualTo(2027));
             Assert.That(jan.Month, Is.EqualTo(1));
-            Assert.That(jan.Expenses.Cents, Is.EqualTo(config.FixedMonthlyCostsCents + config.FounderMonthlySalaryCents));
+            long expectedTaxes = (long)System.Math.Round(jan.Revenue.Cents * config.RevenueTaxRate, System.MidpointRounding.AwayFromZero);
+            Assert.That(jan.Taxes.Cents, Is.EqualTo(expectedTaxes));
+            Assert.That(jan.Expenses.Cents, Is.EqualTo(expectedTaxes + config.OfficeTiers[0].MonthlyRentCents
+                + config.FounderMonthlySalaryCents + config.EmployeeOverheadMonthlyCents),
+                "Fundador: pró-labore + custo por cabeça, sem encargos de CLT.");
             Assert.That(state.CashCents, Is.EqualTo(config.StartingCashCents + jan.Revenue.Cents - jan.Expenses.Cents));
         }
 

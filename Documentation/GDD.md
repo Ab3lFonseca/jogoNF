@@ -62,7 +62,7 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
 - A tarefa fiscal tem prioridade 3 (bug 2, feature 1). O jogador pode mudar a prioridade com `SetTaskPriorityCommand`.
 - Entrega com 15 dias ou mais de antecedência: +3 de reputação. No prazo: +1.
 - Vigência sem entrega: −3 de reputação, −1 por semana de atraso e −4 de satisfação por dia em todos os clientes enquanto durar.
-- A captação de clientes de concorrentes e os chamados de suporte ainda não existem.
+- A captação de clientes de concorrentes ainda não existe. Os chamados de suporte entraram depois (ver abaixo).
 
 **Backlog contínuo e churn (2026-12-20):**
 - Depois do lançamento surgem bugs diários (3% + 1% por cliente, teto de 60%).
@@ -72,6 +72,40 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
   sobe 8 quando um pedido de cliente é entregue.
 - No fechamento do mês, a chance de churn é 1% mais até 35% abaixo de 50 de satisfação.
 - A perda de reputação por churn tem teto de 3 por mês.
+
+**Equipe, escritório, suporte e impostos (2026-12-20, save v3):**
+- **Contratação:** 3 candidatos renovados toda segunda-feira (habilidade 20–85), que expiram em 7 dias.
+  O salário pedido é R$ 2.000 + R$ 60 por ponto de habilidade, ±10%. Contratar custa R$ 1.000.
+  O contratado começa rendendo 40% e chega a 100% em 20 dias.
+- **Demissão:** rescisão de 1,5 salário, e as tarefas em andamento voltam à fila. O fundador não pode ser demitido.
+- **Folha:** salário + 35% de encargos (exceto fundador) + R$ 400 de estrutura por pessoa.
+- **Escritório:**
+
+  | Nível | Lugares | Aluguel/mês | Mudança |
+  |---|---|---|---|
+  | Garagem | 2 | R$ 500 | — |
+  | Sala comercial | 6 | R$ 2.500 | R$ 8.000 |
+  | Escritório | 20 | R$ 9.000 | R$ 40.000 |
+  | Andar corporativo | 60 | R$ 30.000 | R$ 150.000 |
+  | Prédio próprio | 200 | R$ 90.000 | R$ 600.000 |
+
+- **Suporte:** cada cliente tem 2% de chance diária de abrir um chamado, +25% enquanto houver NT vencida
+  (teto de 20 por dia). O SLA é de 3 dias. Chamado fora do SLA tira 1,5 de satisfação por dia daquele cliente;
+  resolvido dentro do SLA, dá +1.
+- **Impostos:** 6% sobre a receita no fechamento (Simples Nacional, Anexo III, 1ª faixa, simplificado).
+- **Indicação:** satisfação média ≥ 70 no início do mês dá +1 de reputação. A captação diária escala com a reputação.
+
+**Camada jogável (2026-12-20):**
+- Escritório 3D por nível, com mesas iguais à capacidade.
+- Funcionários que chegam, sentam para trabalhar, tomam café quando cansados e vão embora.
+- Quadro branco com a próxima NT.
+- HUD com:
+  - barra de indicadores;
+  - alerta fiscal;
+  - painéis de Backlog (prioridades), Equipe (contratar e demitir), Escritório (mudar), Clientes, Fisco e Finanças;
+  - notificações.
+- Menus principal, de pausa e de falência.
+- Velocidades: pausa, 1× (1 hora de jogo por segundo), 2× e 4×.
 
 Outros eventos: instabilidade da SEFAZ (força contingência), certificado A1 de cliente vencendo, pico de
 NFC-e na Black Friday, auditoria de cliente, ataque de segurança, saída de um sênior-chave.

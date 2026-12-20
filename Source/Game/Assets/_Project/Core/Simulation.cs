@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Game.Core.Config;
+using Game.Core.Events;
 using Game.Core.Kernel;
 using Game.Core.State;
 using Game.Core.Systems;
@@ -37,7 +38,7 @@ namespace Game.Core
             Events = new EventBus(_logger);
 
             // A ordem é parte do contrato (e do determinismo):
-            // trabalho → fisco → geração de backlog → aquisição → satisfação/churn → financeiro.
+            // trabalho → fisco → geração de backlog → aquisição → recrutamento → satisfação/churn → financeiro.
             // O churn roda antes do fechamento para que quem cancela não pague o mês.
             _systems = new List<ISimulationSystem>
             {
@@ -45,6 +46,7 @@ namespace Game.Core
                 new RegulatorySystem(_state, _config, Events, _rng, _logger),
                 new BacklogGenerationSystem(_state, _config, Events, _rng),
                 new ClientSystem(_state, _config, Events, _rng),
+                new RecruitmentSystem(_state, _config, Events, _rng),
                 new CustomerSuccessSystem(_state, _config, Events, _rng, _logger),
                 new FinanceSystem(_state, _config, Events, _logger),
             };
@@ -112,9 +114,104 @@ namespace Game.Core
             return CommandResult.Ok();
         }
 
+        /// <summary>Contrata um candidato da leva atual. Paga o processo seletivo na hora.</summary>
+        public CommandResult Execute(HireCandidateCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+
+            var candidate = _state.Candidates.Find(c => c.Id == command.CandidateId);
+            if (candidate == null) return CommandResult.Fail("candidate.not_found", $"Candidato {command.CandidateId}");
+            if (_state.Employees.Count >= OfficeCapacity) return CommandResult.Fail("office.full", $"Capacidade {OfficeCapacity}");
+            if (_state.CashCents < _config.RecruitmentCostCents) return CommandResult.Fail("cash.insufficient");
+
+            _state.CashCents -= _config.RecruitmentCostCents;
+            _state.Candidates.Remove(candidate);
+            var employee = new EmployeeState
+            {
+                Id = _state.AllocateId(),
+                Name = candidate.Name,
+                Skill = candidate.Skill,
+                Energy = 100,
+                MonthlySalaryCents = candidate.MonthlySalaryCents,
+                HiredAtMinutes = _state.NowMinutes,
+            };
+            _state.Employees.Add(employee);
+            PublishNow(new EmployeeHired(Now, employee.Id, employee.Name, employee.Skill, new Money(employee.MonthlySalaryCents)));
+            _logger.Info($"[RH] Contratado(a) {employee.Name}, habilidade {employee.Skill}, salário {new Money(employee.MonthlySalaryCents)}.");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Demite um funcionário (nunca o fundador). A rescisão sai do caixa na hora.</summary>
+        public CommandResult Execute(FireEmployeeCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+
+            var employee = _state.Employees.Find(e => e.Id == command.EmployeeId);
+            if (employee == null) return CommandResult.Fail("employee.not_found", $"Funcionário {command.EmployeeId}");
+            if (employee.IsFounder) return CommandResult.Fail("employee.is_founder");
+
+            foreach (var task in _state.Tasks)
+            {
+                if (task.AssigneeId != employee.Id) continue;
+                task.AssigneeId = 0;
+                if (task.Status == TaskStatus.InProgress) task.Status = TaskStatus.Open;
+            }
+
+            var severance = new Money(FinanceSystem.RoundCents(employee.MonthlySalaryCents * _config.SeveranceSalaries));
+            _state.CashCents -= severance.Cents;
+            _state.Employees.Remove(employee);
+            PublishNow(new EmployeeFired(Now, employee.Id, employee.Name, severance));
+            _logger.Info($"[RH] Demitido(a) {employee.Name}, rescisão {severance}.");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Muda para o próximo nível de escritório (mais capacidade, aluguel maior).</summary>
+        public CommandResult Execute(UpgradeOfficeCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            int next = _state.OfficeTier + 1;
+            if (next >= _config.OfficeTiers.Count) return CommandResult.Fail("office.max_tier");
+            var tier = _config.OfficeTiers[next];
+            if (_state.CashCents < tier.UpgradeCostCents) return CommandResult.Fail("cash.insufficient");
+
+            _state.CashCents -= tier.UpgradeCostCents;
+            _state.OfficeTier = next;
+            PublishNow(new OfficeUpgraded(Now, next, tier.Id, new Money(tier.UpgradeCostCents)));
+            _logger.Info($"[Escritório] Mudança para {tier.Id} (capacidade {tier.Capacity}).");
+            return CommandResult.Ok();
+        }
+
+        public int OfficeCapacity => _config.OfficeTiers[Math.Max(0, Math.Min(_config.OfficeTiers.Count - 1, _state.OfficeTier))].Capacity;
+
+        public SimulationConfig Config => _config;
+
+        /// <summary>Comandos rodam fora do tick: o evento é entregue imediatamente.</summary>
+        private void PublishNow(IDomainEvent e)
+        {
+            Events.Publish(e);
+            Events.Flush();
+        }
+
         /// <summary>Estado atual, para salvar. Não modificar a instância retornada fora do núcleo.</summary>
         public GameState State => _state;
     }
+
+    public sealed class HireCandidateCommand
+    {
+        public int CandidateId { get; }
+        public HireCandidateCommand(int candidateId) => CandidateId = candidateId;
+    }
+
+    public sealed class FireEmployeeCommand
+    {
+        public int EmployeeId { get; }
+        public FireEmployeeCommand(int employeeId) => EmployeeId = employeeId;
+    }
+
+    public sealed class UpgradeOfficeCommand { }
 
     public sealed class SetTaskPriorityCommand
     {

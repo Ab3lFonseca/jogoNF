@@ -14,6 +14,7 @@ namespace Game.Core.Systems
     {
         public const string GenericRequestId = "cliente.melhoria";
         public const string BugId = "bug.producao";
+        public const string TicketId = "suporte.chamado";
 
         private readonly GameState _state;
         private readonly SimulationConfig _config;
@@ -37,7 +38,27 @@ namespace Game.Core.Systems
             if (_rng.Chance(bugChance))
                 Backlog.Add(_state, _bus, context.Now, BugId, TaskKind.Bug, _rng.NextInt(_config.BugMinEffort, _config.BugMaxEffort + 1));
 
+            OpenTickets(context.Now);
             if (context.Now.IsStartOfMonth) TryClientRequest(context.Now);
+            Backlog.PruneCompleted(_state, context.Now, (long)_config.CompletedTaskRetentionDays * GameTime.MinutesPerDay);
+        }
+
+        /// <summary>Cada cliente pode abrir um chamado por dia; rejeições de NT vencida multiplicam os chamados.</summary>
+        private void OpenTickets(GameTime now)
+        {
+            double chance = Math.Min(1.0, _config.TicketDailyChancePerClient
+                + (RegulatorySystem.IsNonCompliant(_state) ? _config.TicketExtraChanceWhileNonCompliant : 0.0));
+            int opened = 0;
+            // Iteração por índice sobre uma contagem fixa: Backlog.Add não altera a lista de clientes.
+            int count = _state.Clients.Count;
+            for (int i = 0; i < count && opened < _config.TicketMaxPerDay; i++)
+            {
+                if (!_rng.Chance(chance)) continue;
+                var client = _state.Clients[i];
+                Backlog.Add(_state, _bus, now, TicketId, TaskKind.Support,
+                    _rng.NextInt(_config.TicketMinEffort, _config.TicketMaxEffort + 1), clientId: client.Id);
+                opened++;
+            }
         }
 
         private void TryClientRequest(GameTime now)
@@ -67,11 +88,10 @@ namespace Game.Core.Systems
         {
             foreach (var def in _config.ClientRequestPool)
             {
-                bool exists = false;
-                foreach (var t in _state.Tasks)
-                {
-                    if (t.DefinitionId == def.Id) { exists = true; break; }
-                }
+                // Tarefas concluídas são podadas depois de um tempo: a feature lançada também conta.
+                bool exists = !string.IsNullOrEmpty(def.UnlocksFeature) && _state.Product.Features.Contains(def.UnlocksFeature);
+                for (int i = 0; !exists && i < _state.Tasks.Count; i++)
+                    if (_state.Tasks[i].DefinitionId == def.Id) exists = true;
                 if (!exists) return def;
             }
             return null;

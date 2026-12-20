@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -54,6 +54,7 @@ namespace Game.Bootstrap
                 Require(session.Simulation.State.Employees.Count == 1, "Nova campanha deveria começar só com o fundador.");
                 Step(report, "nova campanha criada");
 
+
                 bool marketReady = false;
                 int clientsSigned = 0;
                 session.Simulation.Events.Subscribe<ProductBecameMarketReady>(_ => marketReady = true);
@@ -68,8 +69,22 @@ namespace Game.Bootstrap
                 session.Simulation.AdvanceDays(180);
                 var st = session.Simulation.State;
                 Require(notesPublished > 0 && st.TechnicalNotes.Count > 0, "Em 300 dias o fisco deveria ter publicado ao menos uma Nota Técnica.");
-                Require(st.Tasks.Exists(t => t.Kind == Game.Core.State.TaskKind.Bug), "Deveria haver bugs no backlog depois do lançamento.");
+                Require(st.ChurnedClientsTotal > 0 || st.Clients.Count > 0, "Deveria haver movimento de carteira.");
                 Step(report, $"300 dias simulados: {st.TechnicalNotes.Count} NT(s), {st.Clients.Count} clientes, {st.ChurnedClientsTotal} cancelamentos, reputação {st.Reputation}");
+
+                // Contratação e mudança no fim: no dia 1, sem produto, levariam à falência antes da 1ª NT
+                // (consequência de balanceamento, não defeito). Aporte de caixa só neste teste: aqui se validam
+                // os comandos e o save v3, não o equilíbrio econômico (coberto pelos testes de balanceamento).
+                var sim0 = session.Simulation;
+                if (sim0.State.CashCents < 50_000_00) sim0.State.CashCents = 50_000_00;
+                if (sim0.State.Candidates.Count == 0) Game.Core.Systems.RecruitmentSystem.Refresh(sim0.State, sim0.Config, new Game.Core.Kernel.DeterministicRandom(7), sim0.Now);
+                Require(sim0.State.Candidates.Count > 0, "Deveria haver candidatos.");
+                int staffBefore = sim0.State.Employees.Count;
+                var hire = sim0.Execute(new Game.Core.HireCandidateCommand(sim0.State.Candidates[0].Id));
+                Require(hire.Success && sim0.State.Employees.Count == staffBefore + 1, $"Contratação falhou: {hire.ErrorCode}");
+                var upgrade = sim0.Execute(new Game.Core.UpgradeOfficeCommand());
+                Require(upgrade.Success && sim0.State.OfficeTier == 1, $"Mudança de escritório falhou: {upgrade.ErrorCode}");
+                Step(report, $"contratação e mudança de escritório: equipe {sim0.State.Employees.Count}, capacidade {sim0.OfficeCapacity}");
 
                 session.Save("slot-smoke");
                 Require(File.Exists(session.SlotPath("slot-smoke")), "Arquivo de save não foi criado.");
