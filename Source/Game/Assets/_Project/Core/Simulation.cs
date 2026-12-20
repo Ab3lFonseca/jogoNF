@@ -36,11 +36,16 @@ namespace Game.Core
 
             Events = new EventBus(_logger);
 
-            // A ordem é parte do contrato: trabalho → clientes → financeiro.
+            // A ordem é parte do contrato (e do determinismo):
+            // trabalho → fisco → geração de backlog → aquisição → satisfação/churn → financeiro.
+            // O churn roda antes do fechamento para que quem cancela não pague o mês.
             _systems = new List<ISimulationSystem>
             {
                 new WorkSystem(_state, _config, Events),
+                new RegulatorySystem(_state, _config, Events, _rng, _logger),
+                new BacklogGenerationSystem(_state, _config, Events, _rng),
                 new ClientSystem(_state, _config, Events, _rng),
+                new CustomerSuccessSystem(_state, _config, Events, _rng, _logger),
                 new FinanceSystem(_state, _config, Events, _logger),
             };
         }
@@ -91,8 +96,39 @@ namespace Game.Core
             return CommandResult.Ok();
         }
 
+        /// <summary>Muda a prioridade de uma tarefa aberta. Não interrompe quem já está nela.</summary>
+        public CommandResult Execute(SetTaskPriorityCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (command.Priority < SetTaskPriorityCommand.MinPriority || command.Priority > SetTaskPriorityCommand.MaxPriority)
+                return CommandResult.Fail("task.invalid_priority", $"Prioridade {command.Priority}");
+
+            var task = _state.Tasks.Find(t => t.Id == command.TaskId);
+            if (task == null) return CommandResult.Fail("task.not_found", $"Tarefa {command.TaskId}");
+            if (task.Status == TaskStatus.Done) return CommandResult.Fail("task.already_done");
+
+            task.Priority = command.Priority;
+            return CommandResult.Ok();
+        }
+
         /// <summary>Estado atual, para salvar. Não modificar a instância retornada fora do núcleo.</summary>
         public GameState State => _state;
+    }
+
+    public sealed class SetTaskPriorityCommand
+    {
+        public const int MinPriority = 0;
+        public const int MaxPriority = 5;
+
+        public int TaskId { get; }
+        public int Priority { get; }
+
+        public SetTaskPriorityCommand(int taskId, int priority)
+        {
+            TaskId = taskId;
+            Priority = priority;
+        }
     }
 
     public sealed class AssignTaskCommand

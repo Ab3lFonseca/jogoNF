@@ -105,9 +105,25 @@ namespace Game.Bootstrap
             GUILayout.Label($"{s.CompanyName} · {sim.Now.ToDateTime().ToString("ddd dd/MM/yyyy HH:mm", culture)}");
             GUILayout.Label($"Caixa: {(s.CashCents / 100m).ToString("C", culture)}   Reputação: {s.Reputation}");
             GUILayout.Label($"Produto: v{s.Product.Version} · {(s.Product.IsMarketReady ? "no mercado" : "em desenvolvimento")}");
-            GUILayout.Label($"Clientes: {s.Clients.Count}   Funcionários: {s.Employees.Count}");
+            double satisfaction = 0;
+            foreach (var c in s.Clients) satisfaction += c.Satisfaction;
+            if (s.Clients.Count > 0) satisfaction /= s.Clients.Count;
+            GUILayout.Label($"Clientes: {s.Clients.Count} (satisfação média {satisfaction:0}, {s.ChurnedClientsTotal} cancelaram)   Funcionários: {s.Employees.Count}");
+
+            foreach (var n in s.TechnicalNotes)
+            {
+                if (n.Status == Game.Core.State.TechnicalNoteStatus.Delivered || n.Status == Game.Core.State.TechnicalNoteStatus.DeliveredLate) continue;
+                var effective = new Game.Core.Kernel.GameTime(n.EffectiveAtMinutes).ToDateTime();
+                GUILayout.Label($"[!] {n.Code} ({n.TemplateId}): vigência {effective:dd/MM/yyyy} · {(n.Status == Game.Core.State.TechnicalNoteStatus.Overdue ? "VENCIDA: clientes com rejeição" : "pendente")}");
+            }
+
+            int shown = 0;
             foreach (var t in s.Tasks)
-                GUILayout.Label($"  • {t.DefinitionId}: {(int)(100 * t.Progress / t.EffortPoints)}% ({t.Status})");
+            {
+                if (t.Status == Game.Core.State.TaskStatus.Done) continue;
+                if (++shown > 8) { GUILayout.Label("  …"); break; }
+                GUILayout.Label($"  • [P{t.Priority}] {t.DefinitionId} ({t.Kind}): {(int)(100 * t.Progress / t.EffortPoints)}%");
+            }
 
             if (sim.IsGameOver) GUILayout.Label("FALÊNCIA: a empresa encerrou as atividades.");
 

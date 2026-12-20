@@ -59,16 +59,20 @@ namespace Game.Core.Systems
                 employee.CurrentTaskId = 0;
             }
 
+            // Maior prioridade primeiro; empate pela ordem do backlog (mais antiga primeiro).
+            TaskState best = null;
             foreach (var task in _state.Tasks)
             {
                 if (task.Status == TaskStatus.Done) continue;
                 if (task.AssigneeId != 0 && task.AssigneeId != employee.Id) continue;
-                task.AssigneeId = employee.Id;
-                task.Status = TaskStatus.InProgress;
-                employee.CurrentTaskId = task.Id;
-                return task;
+                if (best == null || task.Priority > best.Priority) best = task;
             }
-            return null;
+            if (best == null) return null;
+
+            best.AssigneeId = employee.Id;
+            best.Status = TaskStatus.InProgress;
+            employee.CurrentTaskId = best.Id;
+            return best;
         }
 
         private void Complete(TaskState task, EmployeeState employee, GameTime now)
@@ -92,6 +96,12 @@ namespace Game.Core.Systems
             {
                 product.IsMarketReady = true;
                 _bus.Publish(new ProductBecameMarketReady(now));
+            }
+
+            if (task.IsClientRequest)
+            {
+                foreach (var client in _state.Clients)
+                    client.Satisfaction = Math.Min(100.0, client.Satisfaction + _config.SatisfactionBonusPerClientRequest);
             }
         }
 

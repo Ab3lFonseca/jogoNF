@@ -27,7 +27,42 @@ namespace Game.Core.State
         public List<TaskState> Tasks = new List<TaskState>();
         public List<ClientState> Clients = new List<ClientState>();
 
+        /// <summary>Notas Técnicas publicadas pelo fisco (esquema v2).</summary>
+        public List<TechnicalNoteState> TechnicalNotes = new List<TechnicalNoteState>();
+        /// <summary>Quando a próxima Nota Técnica será publicada. 0 = ainda não agendada (esquema v2).</summary>
+        public long NextTechnicalNoteAtMinutes;
+        /// <summary>Clientes perdidos desde o início da campanha (esquema v2).</summary>
+        public int ChurnedClientsTotal;
+
         public int AllocateId() => NextId++;
+    }
+
+    public enum TechnicalNoteStatus
+    {
+        /// <summary>Publicada, antes da vigência, ainda não entregue.</summary>
+        Pending = 0,
+        /// <summary>Entregue antes da vigência.</summary>
+        Delivered = 1,
+        /// <summary>Vigência passou sem entrega: clientes têm rejeições.</summary>
+        Overdue = 2,
+        /// <summary>Entregue depois da vigência.</summary>
+        DeliveredLate = 3,
+    }
+
+    [Serializable]
+    public sealed class TechnicalNoteState
+    {
+        public int Id;
+        /// <summary>Código no formato oficial, ex.: "NT 2027.001".</summary>
+        public string Code = string.Empty;
+        /// <summary>Chave de localização do tipo de mudança.</summary>
+        public string TemplateId = string.Empty;
+        public long PublishedAtMinutes;
+        public long EffectiveAtMinutes;
+        public int TaskId;
+        public TechnicalNoteStatus Status;
+        /// <summary>0 = ainda não entregue.</summary>
+        public long DeliveredAtMinutes;
     }
 
     [Serializable]
@@ -82,6 +117,21 @@ namespace Game.Core.State
         public int AssigneeId;
         public string UnlocksFeature = string.Empty;
         public bool MakesProductMarketReady;
+        /// <summary>Maior = pega primeiro. Padrão por tipo: fiscal 3, bug 2, feature 1 (esquema v2).</summary>
+        public int Priority = 1;
+        /// <summary>Pedido de cliente: a entrega aumenta a satisfação da carteira (esquema v2).</summary>
+        public bool IsClientRequest;
+        public long CreatedAtMinutes;
+
+        public static int DefaultPriority(TaskKind kind)
+        {
+            switch (kind)
+            {
+                case TaskKind.Regulatory: return 3;
+                case TaskKind.Bug: return 2;
+                default: return 1;
+            }
+        }
     }
 
     [Serializable]
@@ -91,5 +141,12 @@ namespace Game.Core.State
         public string Name = string.Empty;
         public long MonthlyFeeCents;
         public long SignedAtMinutes;
+        /// <summary>Satisfação, 0 a 100. Abaixo do limiar de churn, há risco de cancelamento no fechamento do mês (esquema v2).</summary>
+        public double Satisfaction = ClientDefaults.InitialSatisfaction;
+    }
+
+    public static class ClientDefaults
+    {
+        public const double InitialSatisfaction = 70.0;
     }
 }

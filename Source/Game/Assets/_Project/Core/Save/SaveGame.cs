@@ -11,7 +11,11 @@ namespace Game.Core.Save
     [Serializable]
     public sealed class SaveGame
     {
-        public const int CurrentSchemaVersion = 1;
+        /// <summary>
+        /// Histórico: v1 = spike da Fase 0. v2 = satisfação de clientes, prioridade e origem das tarefas,
+        /// Notas Técnicas, agenda do fisco e contador de churn.
+        /// </summary>
+        public const int CurrentSchemaVersion = 2;
 
         public int SchemaVersion = CurrentSchemaVersion;
         /// <summary>Versão do jogo que gravou o arquivo (diagnóstico; não usada para compatibilidade).</summary>

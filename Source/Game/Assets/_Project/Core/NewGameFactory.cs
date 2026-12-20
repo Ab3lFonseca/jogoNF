@@ -46,6 +46,7 @@ namespace Game.Core
                     EffortPoints = def.EffortPoints,
                     UnlocksFeature = def.UnlocksFeature ?? string.Empty,
                     MakesProductMarketReady = def.MakesMarketReady,
+                    Priority = TaskState.DefaultPriority(def.Kind),
                 });
             }
 

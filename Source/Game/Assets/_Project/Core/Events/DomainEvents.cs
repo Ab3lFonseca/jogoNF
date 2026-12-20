@@ -72,6 +72,87 @@ namespace Game.Core.Events
         }
     }
 
+    public sealed class TaskCreated : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int TaskId { get; }
+        public string DefinitionId { get; }
+        public State.TaskKind Kind { get; }
+
+        public TaskCreated(GameTime at, int taskId, string definitionId, State.TaskKind kind)
+        {
+            OccurredAt = at;
+            TaskId = taskId;
+            DefinitionId = definitionId;
+            Kind = kind;
+        }
+    }
+
+    public sealed class TechnicalNotePublished : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int NoteId { get; }
+        public string Code { get; }
+        public GameTime EffectiveAt { get; }
+
+        public TechnicalNotePublished(GameTime at, int noteId, string code, GameTime effectiveAt)
+        {
+            OccurredAt = at;
+            NoteId = noteId;
+            Code = code;
+            EffectiveAt = effectiveAt;
+        }
+    }
+
+    public sealed class TechnicalNoteDelivered : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int NoteId { get; }
+        public string Code { get; }
+        public bool Early { get; }
+        public bool Late { get; }
+
+        public TechnicalNoteDelivered(GameTime at, int noteId, string code, bool early, bool late)
+        {
+            OccurredAt = at;
+            NoteId = noteId;
+            Code = code;
+            Early = early;
+            Late = late;
+        }
+    }
+
+    /// <summary>A vigência chegou sem a entrega: os clientes começam a ter rejeições.</summary>
+    public sealed class TechnicalNoteMissed : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int NoteId { get; }
+        public string Code { get; }
+
+        public TechnicalNoteMissed(GameTime at, int noteId, string code)
+        {
+            OccurredAt = at;
+            NoteId = noteId;
+            Code = code;
+        }
+    }
+
+    public sealed class ClientChurned : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int ClientId { get; }
+        public string ClientName { get; }
+        public double Satisfaction { get; }
+
+        public ClientChurned(GameTime at, int clientId, string clientName, double satisfaction)
+        {
+            OccurredAt = at;
+            ClientId = clientId;
+            ClientName = clientName;
+            Satisfaction = satisfaction;
+        }
+    }
+
     public sealed class BankruptcyDeclared : IDomainEvent
     {
         public GameTime OccurredAt { get; }

@@ -31,6 +31,15 @@ namespace Game.Infrastructure.Save
 
         private readonly Dictionary<int, Migration> _migrations = new Dictionary<int, Migration>();
 
+        /// <summary>Cria o serializador com as migrações oficiais do jogo já registradas.</summary>
+        public JsonSaveSerializer() : this(registerBuiltInMigrations: true) { }
+
+        /// <param name="registerBuiltInMigrations">false só em testes do mecanismo de migração.</param>
+        public JsonSaveSerializer(bool registerBuiltInMigrations)
+        {
+            if (registerBuiltInMigrations) SaveMigrations.RegisterAll(this);
+        }
+
         /// <summary>Registra a migração que leva o esquema <paramref name="fromVersion"/> a fromVersion + 1.</summary>
         public void RegisterMigration(int fromVersion, Migration migration)
         {
@@ -99,9 +108,19 @@ namespace Game.Infrastructure.Save
             var s = save.State;
             if (s.NowMinutes < 0) throw new SaveFormatException("Tempo de jogo negativo.");
             if (s.RngState == 0) throw new SaveFormatException("Estado do gerador aleatório inválido.");
-            if (s.Employees == null || s.Tasks == null || s.Clients == null || s.Product == null)
+            if (s.Employees == null || s.Tasks == null || s.Clients == null || s.Product == null || s.TechnicalNotes == null)
                 throw new SaveFormatException("Coleções obrigatórias ausentes no save.");
             if (s.Reputation < 0 || s.Reputation > 100) throw new SaveFormatException("Reputação fora de 0–100.");
+            foreach (var c in s.Clients)
+            {
+                if (c == null || double.IsNaN(c.Satisfaction) || c.Satisfaction < 0 || c.Satisfaction > 100)
+                    throw new SaveFormatException("Satisfação de cliente fora de 0–100.");
+            }
+            foreach (var n in s.TechnicalNotes)
+            {
+                if (n == null || n.EffectiveAtMinutes < n.PublishedAtMinutes)
+                    throw new SaveFormatException("Nota Técnica com vigência anterior à publicação.");
+            }
         }
     }
 }

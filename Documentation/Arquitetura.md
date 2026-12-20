@@ -52,6 +52,15 @@ Game.PlayMode.Tests ──► todos           (PlayMode)
 `RegulationEffective` → `ClientSystem` marca clientes sem a versão como "rejeitando" →
 `SupportSystem` gera chamados → `ReputationSystem` e `ContractSystem` (churn) → `FinanceSystem`.
 
+**Implementado hoje (2026-12-20, versão simplificada do fluxo acima).** Ordem fixa em `Simulation.cs`:
+`WorkSystem` (trabalho, maior prioridade primeiro) → `RegulatorySystem` (publica NTs, detecta entrega,
+vigência e atraso) → `BacklogGenerationSystem` (bugs diários e pedidos mensais de clientes) →
+`ClientSystem` (aquisição) → `CustomerSuccessSystem` (satisfação diária e churn no 1º minuto do mês) →
+`FinanceSystem` (fechamento). O churn roda antes do fechamento, então quem cancela não paga o mês.
+Chamados de suporte, contratos e SLA ainda não existem: as rejeições afetam a satisfação diretamente.
+Os sistemas leem o estado uns dos outros por funções estáticas puras (ex.: `RegulatorySystem.IsNonCompliant`),
+e o barramento de eventos serve à apresentação e aos relatórios.
+
 ## 5. IA dos funcionários (duas camadas)
 
 1. **Decisão (núcleo):** Utility AI escolhe a próxima atividade (trabalhar na tarefa X, atender chamado, café, banheiro, reunião, ir embora) com base em necessidades (energia, foco, moral), prioridades do departamento, habilidades e personalidade.
@@ -62,7 +71,10 @@ O núcleo simula o progresso mesmo sem a apresentação. A posição 3D é cosm�
 ## 6. Save/load
 
 - Arquivo JSON (System.Text.Json se estiver disponível no runtime da Unity; senão, `Newtonsoft.Json` via pacote oficial `com.unity.nuget.newtonsoft-json`) com `schemaVersion`.
-- Migrações encadeadas `v1 → v2 → …`, testadas com saves de fixture.
+- Migrações encadeadas `v1 → v2 → …`, testadas com saves de fixture. Ficam em
+  `Infrastructure/Save/SaveMigrations.cs` e são registradas por padrão no `JsonSaveSerializer`. Esquema atual: **v2**
+  (v1→v2 acrescenta satisfação de clientes, prioridade e origem das tarefas, Notas Técnicas, agenda do fisco e
+  contador de churn). Uma migração publicada nunca é alterada: cria-se a próxima.
 - Escrita atômica: grava `arquivo.tmp`, valida e renomeia. Mantém um `.bak` do save anterior.
 - Local: `Application.persistentDataPath/saves/` (nunca na pasta de instalação).
 

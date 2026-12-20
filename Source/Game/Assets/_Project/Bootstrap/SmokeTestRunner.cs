@@ -63,6 +63,14 @@ namespace Game.Bootstrap
                 Require(clientsSigned > 0, "Deveria haver clientes após o MVP.");
                 Step(report, $"120 dias simulados: produto v{session.Simulation.State.Product.Version}, {clientsSigned} clientes, caixa {session.Simulation.State.CashCents / 100.0:0.00}");
 
+                int notesPublished = 0;
+                session.Simulation.Events.Subscribe<TechnicalNotePublished>(_ => notesPublished++);
+                session.Simulation.AdvanceDays(180);
+                var st = session.Simulation.State;
+                Require(notesPublished > 0 && st.TechnicalNotes.Count > 0, "Em 300 dias o fisco deveria ter publicado ao menos uma Nota Técnica.");
+                Require(st.Tasks.Exists(t => t.Kind == Game.Core.State.TaskKind.Bug), "Deveria haver bugs no backlog depois do lançamento.");
+                Step(report, $"300 dias simulados: {st.TechnicalNotes.Count} NT(s), {st.Clients.Count} clientes, {st.ChurnedClientsTotal} cancelamentos, reputação {st.Reputation}");
+
                 session.Save("slot-smoke");
                 Require(File.Exists(session.SlotPath("slot-smoke")), "Arquivo de save não foi criado.");
                 string beforeLoad = session.Snapshot();

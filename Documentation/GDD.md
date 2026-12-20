@@ -55,6 +55,24 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
    - Cliente sem a versão: **rejeições**, que viram pico de chamados, queda de reputação e risco de churn (e multa contratual de SLA, se houver).
 5. Entrega antecipada dá bônus de reputação e chance de captar clientes de concorrentes atrasados.
 
+**Implementado no núcleo (2026-12-20):**
+- A primeira NT sai 60 a 120 dias depois do lançamento; as seguintes, a cada 90 a 150 dias.
+- A vigência fica 45 a 75 dias depois da publicação.
+- O esforço vai de 600 a 1600 pontos, com +12% por feature já lançada.
+- A tarefa fiscal tem prioridade 3 (bug 2, feature 1). O jogador pode mudar a prioridade com `SetTaskPriorityCommand`.
+- Entrega com 15 dias ou mais de antecedência: +3 de reputação. No prazo: +1.
+- Vigência sem entrega: −3 de reputação, −1 por semana de atraso e −4 de satisfação por dia em todos os clientes enquanto durar.
+- A captação de clientes de concorrentes e os chamados de suporte ainda não existem.
+
+**Backlog contínuo e churn (2026-12-20):**
+- Depois do lançamento surgem bugs diários (3% + 1% por cliente, teto de 60%).
+- Com 3 clientes ou mais, surgem pedidos mensais: features reais da NF-e (CC-e, inutilização, envio de XML,
+  importação de XML, manifestação do destinatário, relatórios, contingência EPEC) e, depois que acabam, melhorias genéricas.
+- A satisfação de cada cliente (0–100) recupera 0,5 por dia, cai 0,35 por bug aberto (teto de 2/dia) e
+  sobe 8 quando um pedido de cliente é entregue.
+- No fechamento do mês, a chance de churn é 1% mais até 35% abaixo de 50 de satisfação.
+- A perda de reputação por churn tem teto de 3 por mês.
+
 Outros eventos: instabilidade da SEFAZ (força contingência), certificado A1 de cliente vencendo, pico de
 NFC-e na Black Friday, auditoria de cliente, ataque de segurança, saída de um sênior-chave.
 
