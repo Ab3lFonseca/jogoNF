@@ -206,6 +206,100 @@ namespace Game.Core.Events
         }
     }
 
+    /// <summary>Desenvolvimento de uma linha de produto começou (custo pago, tarefa no backlog).</summary>
+    public sealed class ProductLineStarted : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string LineId { get; }
+        public int TaskId { get; }
+        public Money Cost { get; }
+
+        public ProductLineStarted(GameTime at, string lineId, int taskId, Money cost)
+        {
+            OccurredAt = at;
+            LineId = lineId;
+            TaskId = taskId;
+            Cost = cost;
+        }
+    }
+
+    public sealed class MarketingCampaignStarted : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string CampaignId { get; }
+        public GameTime EndsAt { get; }
+        public Money Cost { get; }
+
+        public MarketingCampaignStarted(GameTime at, string campaignId, GameTime endsAt, Money cost)
+        {
+            OccurredAt = at;
+            CampaignId = campaignId;
+            EndsAt = endsAt;
+            Cost = cost;
+        }
+    }
+
+    public sealed class MarketingCampaignEnded : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string CampaignId { get; }
+
+        public MarketingCampaignEnded(GameTime at, string campaignId)
+        {
+            OccurredAt = at;
+            CampaignId = campaignId;
+        }
+    }
+
+    public sealed class EmployeeTrained : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int EmployeeId { get; }
+        public string Name { get; }
+        public int NewSkill { get; }
+
+        public EmployeeTrained(GameTime at, int employeeId, string name, int newSkill)
+        {
+            OccurredAt = at;
+            EmployeeId = employeeId;
+            Name = name;
+            NewSkill = newSkill;
+        }
+    }
+
+    public sealed class InfraUpgraded : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int Level { get; }
+        public string LevelId { get; }
+        public Money Cost { get; }
+
+        public InfraUpgraded(GameTime at, int level, string levelId, Money cost)
+        {
+            OccurredAt = at;
+            Level = level;
+            LevelId = levelId;
+            Cost = cost;
+        }
+    }
+
+    /// <summary>Infraestrutura sobrecarregada caiu: a carteira toda sente e um incidente entra no backlog.</summary>
+    public sealed class InfraIncident : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int TaskId { get; }
+        public int Clients { get; }
+        public int Capacity { get; }
+
+        public InfraIncident(GameTime at, int taskId, int clients, int capacity)
+        {
+            OccurredAt = at;
+            TaskId = taskId;
+            Clients = clients;
+            Capacity = capacity;
+        }
+    }
+
     public sealed class CandidatesRefreshed : IDomainEvent
     {
         public GameTime OccurredAt { get; }

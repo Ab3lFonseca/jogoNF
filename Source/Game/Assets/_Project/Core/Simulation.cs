@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Game.Core.Config;
 using Game.Core.Events;
@@ -38,14 +38,15 @@ namespace Game.Core
             Events = new EventBus(_logger);
 
             // A ordem é parte do contrato (e do determinismo):
-            // trabalho → fisco → geração de backlog → aquisição → recrutamento → satisfação/churn → financeiro.
-            // O churn roda antes do fechamento para que quem cancela não pague o mês.
+            // trabalho → fisco → geração de backlog → aquisição → infraestrutura → recrutamento →
+            // satisfação/churn → financeiro. O churn roda antes do fechamento para que quem cancela não pague o mês.
             _systems = new List<ISimulationSystem>
             {
                 new WorkSystem(_state, _config, Events),
                 new RegulatorySystem(_state, _config, Events, _rng, _logger),
                 new BacklogGenerationSystem(_state, _config, Events, _rng),
                 new ClientSystem(_state, _config, Events, _rng),
+                new InfrastructureSystem(_state, _config, Events, _rng),
                 new RecruitmentSystem(_state, _config, Events, _rng),
                 new CustomerSuccessSystem(_state, _config, Events, _rng, _logger),
                 new FinanceSystem(_state, _config, Events, _logger),
@@ -184,6 +185,83 @@ namespace Game.Core
             return CommandResult.Ok();
         }
 
+        /// <summary>Começa o desenvolvimento de uma linha de produto: paga o custo e põe a tarefa no backlog.</summary>
+        public CommandResult Execute(StartProductLineCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            var line = ProductLines.Find(_config, command.LineId);
+            string reason = ProductLines.BlockReason(_config, _state, line);
+            if (reason != null) return CommandResult.Fail(reason, command.LineId);
+
+            _state.CashCents -= line.LaunchCostCents;
+            var task = Backlog.Add(_state, Events, Now, line.Id, TaskKind.Feature, line.DevelopmentEffort, unlocksFeature: line.Id);
+            Events.Publish(new ProductLineStarted(Now, line.Id, task.Id, new Money(line.LaunchCostCents)));
+            Events.Flush();
+            _logger.Info($"[Produto] Desenvolvimento de {line.Id} iniciado ({line.DevelopmentEffort} pontos).");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Lança uma campanha de marketing. Só uma por vez; reputação de marca entra na hora.</summary>
+        public CommandResult Execute(LaunchMarketingCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            var campaign = _config.MarketingCampaigns.Find(c => c.Id == command.CampaignId);
+            if (campaign == null) return CommandResult.Fail("campaign.unknown", command.CampaignId);
+            if (!_state.Product.IsMarketReady) return CommandResult.Fail("product.not_ready");
+            if (ClientSystem.ActiveCampaign(_config, _state, Now) != null) return CommandResult.Fail("campaign.active");
+            if (_state.CashCents < campaign.CostCents) return CommandResult.Fail("cash.insufficient");
+
+            _state.CashCents -= campaign.CostCents;
+            _state.MarketingCampaignId = campaign.Id;
+            _state.MarketingEndsAtMinutes = _state.NowMinutes + (long)campaign.DurationDays * GameTime.MinutesPerDay;
+            _state.Reputation = Math.Min(100, _state.Reputation + campaign.ReputationGain);
+            PublishNow(new MarketingCampaignStarted(Now, campaign.Id, new GameTime(_state.MarketingEndsAtMinutes), new Money(campaign.CostCents)));
+            _logger.Info($"[Marketing] Campanha {campaign.Id} até {new GameTime(_state.MarketingEndsAtMinutes)}.");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Treina um funcionário: habilidade sobe na hora; novo treino só depois do intervalo.</summary>
+        public CommandResult Execute(TrainEmployeeCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            var employee = _state.Employees.Find(e => e.Id == command.EmployeeId);
+            if (employee == null) return CommandResult.Fail("employee.not_found", $"Funcionário {command.EmployeeId}");
+            if (employee.Skill >= 100) return CommandResult.Fail("employee.max_skill");
+            if (!CanTrainNow(employee)) return CommandResult.Fail("training.cooldown");
+            if (_state.CashCents < _config.TrainingCostCents) return CommandResult.Fail("cash.insufficient");
+
+            _state.CashCents -= _config.TrainingCostCents;
+            employee.Skill = Math.Min(100, employee.Skill + _config.TrainingSkillGain);
+            employee.LastTrainedAtMinutes = _state.NowMinutes;
+            PublishNow(new EmployeeTrained(Now, employee.Id, employee.Name, employee.Skill));
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Se o funcionário já pode ser treinado de novo (nunca treinado ou intervalo cumprido).</summary>
+        public bool CanTrainNow(EmployeeState employee) =>
+            employee.LastTrainedAtMinutes < 0
+            || _state.NowMinutes - employee.LastTrainedAtMinutes >= (long)_config.TrainingCooldownDays * GameTime.MinutesPerDay;
+
+        /// <summary>Sobe a infraestrutura para o próximo nível (mais clientes suportados, custo mensal maior).</summary>
+        public CommandResult Execute(UpgradeInfraCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            int next = _state.InfraLevel + 1;
+            if (next >= _config.InfraLevels.Count) return CommandResult.Fail("infra.max_level");
+            var level = _config.InfraLevels[next];
+            if (_state.CashCents < level.UpgradeCostCents) return CommandResult.Fail("cash.insufficient");
+
+            _state.CashCents -= level.UpgradeCostCents;
+            _state.InfraLevel = next;
+            PublishNow(new InfraUpgraded(Now, next, level.Id, new Money(level.UpgradeCostCents)));
+            _logger.Info($"[Infra] Migração para {level.Id} (capacidade {level.ClientCapacity} clientes).");
+            return CommandResult.Ok();
+        }
+
         public int OfficeCapacity => _config.OfficeTiers[Math.Max(0, Math.Min(_config.OfficeTiers.Count - 1, _state.OfficeTier))].Capacity;
 
         public SimulationConfig Config => _config;
@@ -212,6 +290,26 @@ namespace Game.Core
     }
 
     public sealed class UpgradeOfficeCommand { }
+
+    public sealed class UpgradeInfraCommand { }
+
+    public sealed class StartProductLineCommand
+    {
+        public string LineId { get; }
+        public StartProductLineCommand(string lineId) => LineId = lineId;
+    }
+
+    public sealed class LaunchMarketingCommand
+    {
+        public string CampaignId { get; }
+        public LaunchMarketingCommand(string campaignId) => CampaignId = campaignId;
+    }
+
+    public sealed class TrainEmployeeCommand
+    {
+        public int EmployeeId { get; }
+        public TrainEmployeeCommand(int employeeId) => EmployeeId = employeeId;
+    }
 
     public sealed class SetTaskPriorityCommand
     {

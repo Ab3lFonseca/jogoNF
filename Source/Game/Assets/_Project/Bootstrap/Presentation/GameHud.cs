@@ -23,6 +23,8 @@ namespace Game.Bootstrap.Presentation
         Clients,
         Fiscal,
         Finance,
+        Products,
+        Investments,
     }
 
     /// <summary>
@@ -135,6 +137,8 @@ namespace Game.Bootstrap.Presentation
             AddNav(nav, HudPanel.Backlog, "Backlog");
             AddNav(nav, HudPanel.Team, "Equipe");
             AddNav(nav, HudPanel.Office, "Escritório");
+            AddNav(nav, HudPanel.Products, "Produtos");
+            AddNav(nav, HudPanel.Investments, "Investir");
             AddNav(nav, HudPanel.Clients, "Clientes");
             AddNav(nav, HudPanel.Fiscal, "Fisco");
             AddNav(nav, HudPanel.Finance, "Finanças");
@@ -346,6 +350,8 @@ namespace Game.Bootstrap.Presentation
                 case HudPanel.Clients: BuildClients(sim); break;
                 case HudPanel.Fiscal: BuildFiscal(sim); break;
                 case HudPanel.Finance: BuildFinance(sim); break;
+                case HudPanel.Products: BuildProducts(sim); break;
+                case HudPanel.Investments: BuildInvestments(sim); break;
             }
             _panelScroll.schedule.Execute(() => _panelScroll.scrollOffset = new Vector2(0f, scroll));
         }
@@ -368,6 +374,21 @@ namespace Game.Bootstrap.Presentation
                     break;
                 case HudPanel.Office:
                     sb.Append(s.OfficeTier).Append('|').Append(NextTier(sim) is OfficeTierDefinition next && s.CashCents >= next.UpgradeCostCents);
+                    break;
+                case HudPanel.Products:
+                    foreach (var l in sim.Config.ProductLines)
+                        sb.Append(ProductLines.IsLaunched(s, l.Id) ? 'L' : ProductLines.IsInDevelopment(s, l.Id) ? 'D' : 'A')
+                          .Append(ProductLines.BlockReason(sim.Config, s, l) ?? "ok").Append(',');
+                    // Contagem de módulos e clientes/dia mudam sem mudar a estrutura: reconstrói a cada 5 s.
+                    sb.Append('|').Append((int)Time.unscaledTime / 5);
+                    break;
+                case HudPanel.Investments:
+                    sb.Append(s.InfraLevel).Append('|').Append(s.Clients.Count).Append('|').Append(s.MarketingCampaignId).Append('|');
+                    foreach (var c in sim.Config.MarketingCampaigns) sb.Append(CanAfford(sim, c.CostCents) ? 'y' : 'n');
+                    sb.Append('|').Append(CanAfford(sim, sim.Config.TrainingCostCents)).Append('|');
+                    foreach (var e in s.Employees) sb.Append(e.Id).Append(':').Append(e.Skill).Append(sim.CanTrainNow(e) ? 't' : 'w').Append(',');
+                    int nextInfra = s.InfraLevel + 1;
+                    sb.Append('|').Append(nextInfra < sim.Config.InfraLevels.Count && CanAfford(sim, sim.Config.InfraLevels[nextInfra].UpgradeCostCents));
                     break;
                 default:
                     // Painéis só de leitura: reconstrói uma vez por segundo.
@@ -588,6 +609,142 @@ namespace Game.Bootstrap.Presentation
             }
         }
 
+        private void BuildProducts(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
+            _panelTitle.text = "Produtos";
+            _panelSubtitle.text = "Cada linha é outro documento fiscal. Desenvolver custa caixa (homologação, certificados, consultoria) e tempo da equipe. Depois do lançamento, a linha abre mercado (mais clientes por dia) e os clientes satisfeitos contratam o módulo, que soma na mensalidade.";
+            Kv("Emissor de NF-e", s.Product.IsMarketReady ? $"no mercado · v{s.Product.Version}" : "em desenvolvimento", s.Product.IsMarketReady ? "good" : "warn");
+            Kv("Clientes novos esperados por dia", ClientSystem.ExpectedLeadsPerDay(cfg, s, sim.Now).ToString("0.00"));
+
+            _panelScroll.Add(L("Linhas de produto", "section-title"));
+            foreach (var def in cfg.ProductLines)
+            {
+                var line = def;
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L(Texts.Name(line.Id), "row-title"));
+                main.Add(L($"+{Texts.Money(line.AddOnFeeCents, false)}/mês por cliente · +{line.LeadBonusPerDay:0.00} clientes/dia · {line.DevelopmentEffort:0} pontos de trabalho", "row-detail"));
+                var status = L(string.Empty, "row-detail");
+                main.Add(status);
+                row.Add(main);
+
+                var task = s.Tasks.FirstOrDefault(t => t.DefinitionId == line.Id && t.Status != TaskStatus.Done);
+                if (ProductLines.IsLaunched(s, line.Id))
+                {
+                    int adopters = s.Clients.Count(c => c.AddOns.Contains(line.Id));
+                    status.text = $"No mercado · {adopters} cliente(s) com o módulo · {Texts.Money((long)adopters * line.AddOnFeeCents, false)}/mês";
+                    status.AddToClassList("good");
+                }
+                else if (task != null)
+                {
+                    var bar = Bar(out var fill);
+                    main.Add(bar);
+                    void Refresh()
+                    {
+                        double p = task.Progress / Math.Max(1e-9, task.EffortPoints);
+                        SetBar(fill, p, "progress");
+                        status.text = $"Em desenvolvimento · {Texts.Percent(p)} (prioridade P{task.Priority} no Backlog)";
+                    }
+                    Refresh();
+                    _refreshers.Add(Refresh);
+                }
+                else
+                {
+                    string reason = ProductLines.BlockReason(cfg, s, line);
+                    status.text = LineStatus(cfg, line, reason);
+                    status.AddToClassList(reason == null ? "good" : "warn");
+                    var start = B($"Desenvolver ({Texts.Money(line.LaunchCostCents, false)})", () => _ctl.Run(() => sim.Execute(new StartProductLineCommand(line.Id))), "btn", "small", "primary");
+                    start.SetEnabled(reason == null);
+                    row.Add(start);
+                }
+                _panelScroll.Add(row);
+            }
+        }
+
+        private static string LineStatus(SimulationConfig cfg, ProductLineDefinition line, string reason)
+        {
+            switch (reason)
+            {
+                case null: return "Disponível para desenvolver.";
+                case "product.not_ready": return "Bloqueada: lance o emissor de NF-e primeiro.";
+                case "line.office_required": return $"Bloqueada: exige {Texts.Office(cfg.OfficeTiers[line.RequiredOfficeTier].Id)} ou maior.";
+                case "line.requires_other": return $"Bloqueada: lance {Texts.Name(line.RequiresLineId)} antes.";
+                case "cash.insufficient": return $"Caixa insuficiente: custa {Texts.Money(line.LaunchCostCents, false)}.";
+                default: return reason;
+            }
+        }
+
+        private void BuildInvestments(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
+            _panelTitle.text = "Investimentos";
+            _panelSubtitle.text = "Onde pôr o caixa: infraestrutura para aguentar a carteira, marketing para trazer clientes e treinamento para a equipe render mais.";
+
+            var level = InfrastructureSystem.Level(cfg, s);
+            bool over = s.Clients.Count > level.ClientCapacity;
+            _panelScroll.Add(L("Infraestrutura: " + Texts.Name(level.Id), "section-title"));
+            Kv("Carga", $"{s.Clients.Count} de {level.ClientCapacity} clientes", over ? "bad" : null);
+            var load = Bar(out var loadFill);
+            SetBar(loadFill, s.Clients.Count / (double)level.ClientCapacity, over ? "bad" : s.Clients.Count > level.ClientCapacity * 0.85 ? "warn" : "progress");
+            _panelScroll.Add(load);
+            Kv("Custo mensal", Texts.Money(level.MonthlyCostCents, false) + "/mês");
+            double incident = InfrastructureSystem.IncidentChance(cfg, s);
+            if (incident > 0) Kv("Risco de queda por dia", Texts.Percent(incident), "bad");
+            int nextLevel = s.InfraLevel + 1;
+            if (nextLevel < cfg.InfraLevels.Count)
+            {
+                var next = cfg.InfraLevels[nextLevel];
+                _panelScroll.Add(L($"Próximo: {Texts.Name(next.Id)} · {next.ClientCapacity} clientes · {Texts.Money(next.MonthlyCostCents, false)}/mês", "row-detail"));
+                var up = B($"Migrar ({Texts.Money(next.UpgradeCostCents, false)})", () => _ctl.Run(() => sim.Execute(new UpgradeInfraCommand())), "btn", "primary", "menu-btn");
+                up.SetEnabled(CanAfford(sim, next.UpgradeCostCents));
+                _panelScroll.Add(up);
+            }
+            else _panelScroll.Add(L("Infraestrutura no nível máximo.", "row-detail"));
+
+            _panelScroll.Add(L("Marketing", "section-title"));
+            var active = ClientSystem.ActiveCampaign(cfg, s, sim.Now);
+            if (active != null)
+                _panelScroll.Add(L($"No ar: {Texts.Name(active.Id)} até {Texts.Date(new GameTime(s.MarketingEndsAtMinutes))} (+{active.ExtraLeadsPerDay:0.0} clientes/dia).", "row-detail", "good"));
+            else if (!s.Product.IsMarketReady)
+                _panelScroll.Add(L("Lance o emissor antes de anunciar.", "row-detail", "warn"));
+            foreach (var def in cfg.MarketingCampaigns)
+            {
+                var c = def;
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L(Texts.Name(c.Id), "row-title"));
+                string rep = c.ReputationGain > 0 ? $" · +{c.ReputationGain} de reputação" : string.Empty;
+                main.Add(L($"{c.DurationDays} dias · +{c.ExtraLeadsPerDay:0.0} clientes/dia{rep}", "row-detail"));
+                row.Add(main);
+                var launch = B($"Lançar ({Texts.Money(c.CostCents, false)})", () => _ctl.Run(() => sim.Execute(new LaunchMarketingCommand(c.Id))), "btn", "small", "primary");
+                launch.SetEnabled(active == null && s.Product.IsMarketReady && CanAfford(sim, c.CostCents));
+                row.Add(launch);
+                _panelScroll.Add(row);
+            }
+
+            _panelScroll.Add(L("Treinamento", "section-title"));
+            _panelScroll.Add(L($"{Texts.Money(cfg.TrainingCostCents, false)} por curso: +{cfg.TrainingSkillGain} de habilidade. Um curso a cada {cfg.TrainingCooldownDays} dias por pessoa.", "row-detail"));
+            foreach (var emp in s.Employees.OrderBy(e => e.Skill))
+            {
+                var e = emp;
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L(e.Name + (e.IsFounder ? " (fundador)" : string.Empty), "row-title"));
+                bool ready = sim.CanTrainNow(e);
+                string wait = ready ? string.Empty
+                    : " · próximo curso em " + Texts.Days(e.LastTrainedAtMinutes + (long)cfg.TrainingCooldownDays * GameTime.MinutesPerDay - s.NowMinutes);
+                main.Add(L($"Habilidade {e.Skill}{wait}", "row-detail"));
+                row.Add(main);
+                var train = B("Treinar", () => _ctl.Run(() => sim.Execute(new TrainEmployeeCommand(e.Id))), "btn", "small");
+                train.SetEnabled(e.Skill < 100 && ready && CanAfford(sim, cfg.TrainingCostCents));
+                row.Add(train);
+                _panelScroll.Add(row);
+            }
+        }
+
         private void BuildFinance(Simulation sim)
         {
             var s = sim.State;
@@ -607,6 +764,7 @@ namespace Game.Bootstrap.Presentation
             Kv("Receita recorrente", Texts.Money(mrr));
             Kv("Impostos estimados", "-" + Texts.Money(taxes));
             Kv("Aluguel", "-" + Texts.Money(tier.MonthlyRentCents));
+            Kv("Infraestrutura", "-" + Texts.Money(InfrastructureSystem.Level(cfg, s).MonthlyCostCents));
             Kv("Folha (salários, encargos, estrutura)", "-" + Texts.Money(payroll));
             Kv("Resultado projetado", Texts.Money(result), result < 0 ? "bad" : "good");
             if (result < 0 && s.CashCents > 0)

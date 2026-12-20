@@ -95,6 +95,33 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
 - **Impostos:** 6% sobre a receita no fechamento (Simples Nacional, Anexo III, 1ª faixa, simplificado).
 - **Indicação:** satisfação média ≥ 70 no início do mês dá +1 de reputação. A captação diária escala com a reputação.
 
+**Produtos e investimentos (2026-12-20, save v4):**
+- **Linhas de produto.** Cada linha é outro documento fiscal. Desenvolver custa caixa na hora e vira tarefa no Backlog. Depois de lançada, a linha traz mais clientes por dia, e os clientes contratam o módulo, que soma na mensalidade: 25% já assinam com ele, e quem tem satisfação ≥ 60 adota aos poucos.
+
+  | Linha | Exige | Custo | Esforço | Módulo/mês | Clientes/dia |
+  |---|---|---|---|---|---|
+  | NFC-e | Sala comercial | R$ 10.000 | 2.000 | +R$ 90 | +0,10 |
+  | NFS-e Nacional | Sala comercial | R$ 12.000 | 2.200 | +R$ 80 | +0,15 |
+  | CT-e | Escritório | R$ 30.000 | 3.500 | +R$ 150 | +0,20 |
+  | MDF-e | Escritório + CT-e | R$ 15.000 | 1.500 | +R$ 70 | +0,05 |
+  | SPED / EFD ICMS-IPI | Andar corporativo | R$ 60.000 | 6.000 | +R$ 200 | +0,25 |
+  | Apuração IBS/CBS | Andar corporativo | R$ 80.000 | 7.000 | +R$ 180 | +0,30 |
+- **Marketing.** Uma campanha por vez:
+  - anúncios digitais: R$ 4 mil, 30 dias, +0,4 cliente/dia;
+  - parceria com contadores: R$ 12 mil, 60 dias, +0,8 cliente/dia e +1 de reputação;
+  - feira de varejo: R$ 30 mil, 30 dias, +1,5 cliente/dia e +3 de reputação.
+- **Treinamento.** R$ 3 mil por curso dá +6 de habilidade. Cada pessoa pode fazer um curso a cada 60 dias.
+- **Infraestrutura.** Quatro níveis:
+
+  | Nível | Capacidade | Custo mensal | Migração |
+  |---|---|---|---|
+  | VPS | 60 clientes | R$ 300/mês | — |
+  | Nuvem gerenciada | 250 clientes | R$ 1.500/mês | R$ 5 mil |
+  | Cluster | 1.000 clientes | R$ 6.000/mês | R$ 25 mil |
+  | Multirregião | 5.000 clientes | R$ 20.000/mês | R$ 90 mil |
+
+  Acima da capacidade, há chance diária de queda: a satisfação de todos cai 3 pontos e um incidente entra no Backlog como bug.
+
 **Camada jogável (2026-12-20):**
 - Escritório 3D por nível, com mesas iguais à capacidade.
 - Funcionários que chegam, sentam para trabalhar, tomam café quando cansados e vão embora.
@@ -102,7 +129,7 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
 - HUD com:
   - barra de indicadores;
   - alerta fiscal;
-  - painéis de Backlog (prioridades), Equipe (contratar e demitir), Escritório (mudar), Clientes, Fisco e Finanças;
+  - painéis de Backlog (prioridades), Equipe (contratar e demitir), Escritório (mudar), Produtos (linhas), Investir (infraestrutura, marketing, treinamento), Clientes, Fisco e Finanças;
   - notificações.
 - Menus principal, de pausa e de falência.
 - Velocidades: pausa, 1× (1 hora de jogo por segundo), 2× e 4×.

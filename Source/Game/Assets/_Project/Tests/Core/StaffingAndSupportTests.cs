@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using Game.Core.Config;
 using Game.Core.Events;
 using Game.Core.Kernel;
@@ -152,7 +152,7 @@ namespace Game.Core.Tests
 
             long charges = (long)System.Math.Round(hire.MonthlySalaryCents * config.PayrollChargesRate, System.MidpointRounding.AwayFromZero);
             long expected = 6_000 // 6% de R$ 1.000
-                + config.OfficeTiers[0].MonthlyRentCents
+                + config.OfficeTiers[0].MonthlyRentCents + config.InfraLevels[0].MonthlyCostCents
                 + config.FounderMonthlySalaryCents + config.EmployeeOverheadMonthlyCents
                 + hire.MonthlySalaryCents + charges + config.EmployeeOverheadMonthlyCents;
             Assert.That(jan.Taxes.Cents, Is.EqualTo(6_000));
@@ -260,7 +260,7 @@ namespace Game.Core.Tests
         {
             var save = new JsonSaveSerializer().Deserialize(SaveV2);
 
-            Assert.That(save.SchemaVersion, Is.EqualTo(3));
+            Assert.That(save.SchemaVersion, Is.EqualTo(SaveGame.CurrentSchemaVersion));
             var s = save.State;
             Assert.That(s.OfficeTier, Is.Zero);
             Assert.That(s.Candidates, Is.Empty);

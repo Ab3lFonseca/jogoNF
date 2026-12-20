@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Game.Core.Config;
 using Game.Core.Events;
 using Game.Core.Kernel;
@@ -90,7 +90,7 @@ namespace Game.Core.Tests
             long expectedTaxes = (long)System.Math.Round(jan.Revenue.Cents * config.RevenueTaxRate, System.MidpointRounding.AwayFromZero);
             Assert.That(jan.Taxes.Cents, Is.EqualTo(expectedTaxes));
             Assert.That(jan.Expenses.Cents, Is.EqualTo(expectedTaxes + config.OfficeTiers[0].MonthlyRentCents
-                + config.FounderMonthlySalaryCents + config.EmployeeOverheadMonthlyCents),
+                + config.InfraLevels[0].MonthlyCostCents + config.FounderMonthlySalaryCents + config.EmployeeOverheadMonthlyCents),
                 "Fundador: pró-labore + custo por cabeça, sem encargos de CLT.");
             Assert.That(state.CashCents, Is.EqualTo(config.StartingCashCents + jan.Revenue.Cents - jan.Expenses.Cents));
         }

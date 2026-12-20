@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Game.Core.State;
 using Newtonsoft.Json.Linq;
 
@@ -15,6 +15,7 @@ namespace Game.Infrastructure.Save
             if (serializer == null) throw new ArgumentNullException(nameof(serializer));
             serializer.RegisterMigration(1, V1ToV2);
             serializer.RegisterMigration(2, V2ToV3);
+            serializer.RegisterMigration(3, V3ToV4);
         }
 
         /// <summary>
@@ -83,6 +84,26 @@ namespace Game.Infrastructure.Save
             }
         }
 
+        /// <summary>
+        /// v3 → v4: infraestrutura no nível inicial, sem campanha de marketing, funcionários nunca treinados
+        /// e clientes sem módulos adicionais (a mensalidade gravada já é a correta).
+        /// </summary>
+        public static void V3ToV4(JObject root)
+        {
+            if (!(root["State"] is JObject state)) throw new Core.Save.SaveFormatException("Save v3 sem estado.");
+
+            if (state["InfraLevel"] == null) state["InfraLevel"] = 0;
+            if (state["MarketingCampaignId"] == null) state["MarketingCampaignId"] = string.Empty;
+            if (state["MarketingEndsAtMinutes"] == null) state["MarketingEndsAtMinutes"] = 0;
+
+            if (state["Employees"] is JArray employees)
+                foreach (var e in employees)
+                    if (e is JObject employee && employee["LastTrainedAtMinutes"] == null) employee["LastTrainedAtMinutes"] = EmployeeState.NeverTrained;
+
+            if (state["Clients"] is JArray clients)
+                foreach (var c in clients)
+                    if (c is JObject client && client["AddOns"] == null) client["AddOns"] = new JArray();
+        }
         /// <summary>O enum é gravado como texto (StringEnumConverter), mas aceita número por robustez.</summary>
         private static TaskKind ParseKind(JToken token)
         {

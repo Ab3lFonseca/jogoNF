@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Game.Core.Kernel;
 using Game.Core.State;
@@ -91,12 +91,60 @@ namespace Game.Core.Config
         public double BaseDailyLeadChance = 0.15;
         /// <summary>Clientes novos esperados a mais, por dia, por ponto de reputação.</summary>
         public double LeadChancePerReputation = 0.012;
-        public int MaxLeadsPerDay = 5;
+        public int MaxLeadsPerDay = 8;
         public long MinClientMonthlyFeeCents = Money.FromReais(150).Cents;
         public long MaxClientMonthlyFeeCents = Money.FromReais(400).Cents;
         /// <summary>Com satisfação média da carteira acima disto no fechamento, a reputação sobe 1 (boca a boca).</summary>
         public double ReputationRecoverySatisfaction = 70.0;
         public int ReputationGainPerRelease = 2;
+
+        // Linhas de produto (esquema v4). Uma linha é lançada quando sua tarefa de desenvolvimento termina:
+        // o Id entra em Product.Features. Clientes passam a contratar o módulo como adicional na mensalidade.
+        public List<ProductLineDefinition> ProductLines = new List<ProductLineDefinition>
+        {
+            new ProductLineDefinition("linha.nfce", requiredOfficeTier: 1, requiresLineId: null, effort: 2_000,
+                launchCostCents: Money.FromReais(10_000).Cents, addOnFeeCents: Money.FromReais(90).Cents, leadBonusPerDay: 0.10),
+            new ProductLineDefinition("linha.nfse", 1, null, 2_200, Money.FromReais(12_000).Cents, Money.FromReais(80).Cents, 0.15),
+            new ProductLineDefinition("linha.cte", 2, null, 3_500, Money.FromReais(30_000).Cents, Money.FromReais(150).Cents, 0.20),
+            new ProductLineDefinition("linha.mdfe", 2, "linha.cte", 1_500, Money.FromReais(15_000).Cents, Money.FromReais(70).Cents, 0.05),
+            new ProductLineDefinition("linha.efd", 3, null, 6_000, Money.FromReais(60_000).Cents, Money.FromReais(200).Cents, 0.25),
+            new ProductLineDefinition("linha.ibscbs", 3, null, 7_000, Money.FromReais(80_000).Cents, Money.FromReais(180).Cents, 0.30),
+        };
+        /// <summary>Chance de um cliente novo já assinar cada linha lançada.</summary>
+        public double AddOnChanceAtSigning = 0.25;
+        /// <summary>Chance diária de um cliente satisfeito contratar uma linha lançada que ainda não tem.</summary>
+        public double AddOnDailyAdoptionChance = 0.0012;
+        /// <summary>Abaixo desta satisfação, o cliente não compra módulos novos.</summary>
+        public double AddOnMinSatisfaction = 60.0;
+
+        // Marketing (esquema v4): uma campanha por vez.
+        public List<MarketingCampaignDefinition> MarketingCampaigns = new List<MarketingCampaignDefinition>
+        {
+            new MarketingCampaignDefinition("mkt.digital", Money.FromReais(4_000).Cents, durationDays: 30, extraLeadsPerDay: 0.4, reputationGain: 0),
+            new MarketingCampaignDefinition("mkt.contadores", Money.FromReais(12_000).Cents, 60, 0.8, 1),
+            new MarketingCampaignDefinition("mkt.feira", Money.FromReais(30_000).Cents, 30, 1.5, 3),
+        };
+
+        // Treinamento (esquema v4)
+        public long TrainingCostCents = Money.FromReais(3_000).Cents;
+        public int TrainingSkillGain = 6;
+        public int TrainingCooldownDays = 60;
+
+        // Infraestrutura (esquema v4): acima da capacidade, incidentes derrubam a satisfação da carteira.
+        public List<InfraLevelDefinition> InfraLevels = new List<InfraLevelDefinition>
+        {
+            new InfraLevelDefinition("infra.vps", 60, Money.FromReais(300).Cents, 0),
+            new InfraLevelDefinition("infra.nuvem", 250, Money.FromReais(1_500).Cents, Money.FromReais(5_000).Cents),
+            new InfraLevelDefinition("infra.cluster", 1_000, Money.FromReais(6_000).Cents, Money.FromReais(25_000).Cents),
+            new InfraLevelDefinition("infra.multiregiao", 5_000, Money.FromReais(20_000).Cents, Money.FromReais(90_000).Cents),
+        };
+        /// <summary>Chance diária de incidente quando a carteira passa da capacidade: base + k × fração excedente.</summary>
+        public double InfraIncidentBaseChance = 0.10;
+        public double InfraIncidentChancePerOverload = 0.8;
+        public double InfraIncidentMaxChance = 0.8;
+        public double InfraIncidentSatisfactionPenalty = 3.0;
+        public int InfraIncidentMinEffort = 150;
+        public int InfraIncidentMaxEffort = 450;
 
         // Falência
         public int BankruptcyAfterNegativeMonths = 3;
@@ -234,6 +282,49 @@ namespace Game.Core.Config
             RequireProbability(TicketDailyChancePerClient, nameof(TicketDailyChancePerClient));
             RequireProbability(TicketExtraChanceWhileNonCompliant, nameof(TicketExtraChanceWhileNonCompliant));
             if (TicketMaxPerDay < 0) throw new InvalidOperationException("TicketMaxPerDay deve ser >= 0.");
+
+            if (ProductLines == null) throw new InvalidOperationException("ProductLines ausente.");
+            var lineIds = new HashSet<string>();
+            foreach (var l in ProductLines)
+            {
+                if (l == null || string.IsNullOrWhiteSpace(l.Id) || !lineIds.Add(l.Id)) throw new InvalidOperationException("Linha de produto sem Id ou duplicada.");
+                if (ids.Contains(l.Id)) throw new InvalidOperationException($"Linha {l.Id} colide com uma tarefa.");
+                if (l.DevelopmentEffort <= 0 || l.LaunchCostCents < 0 || l.AddOnFeeCents < 0 || l.LeadBonusPerDay < 0)
+                    throw new InvalidOperationException($"Linha {l.Id} inválida.");
+                if (l.RequiredOfficeTier < 0 || l.RequiredOfficeTier >= OfficeTiers.Count)
+                    throw new InvalidOperationException($"Linha {l.Id} exige escritório inexistente.");
+            }
+            foreach (var l in ProductLines)
+                if (!string.IsNullOrEmpty(l.RequiresLineId) && !lineIds.Contains(l.RequiresLineId))
+                    throw new InvalidOperationException($"Linha {l.Id} depende de linha inexistente {l.RequiresLineId}.");
+            RequireProbability(AddOnChanceAtSigning, nameof(AddOnChanceAtSigning));
+            RequireProbability(AddOnDailyAdoptionChance, nameof(AddOnDailyAdoptionChance));
+
+            if (MarketingCampaigns == null) throw new InvalidOperationException("MarketingCampaigns ausente.");
+            var campaignIds = new HashSet<string>();
+            foreach (var c in MarketingCampaigns)
+            {
+                if (c == null || string.IsNullOrWhiteSpace(c.Id) || !campaignIds.Add(c.Id)) throw new InvalidOperationException("Campanha sem Id ou duplicada.");
+                if (c.CostCents < 0 || c.DurationDays < 1 || c.ExtraLeadsPerDay < 0 || c.ReputationGain < 0)
+                    throw new InvalidOperationException($"Campanha {c.Id} inválida.");
+            }
+            if (TrainingCostCents < 0 || TrainingSkillGain < 1 || TrainingCooldownDays < 0)
+                throw new InvalidOperationException("Parâmetros de treinamento inválidos.");
+
+            if (InfraLevels == null || InfraLevels.Count == 0) throw new InvalidOperationException("Sem níveis de infraestrutura.");
+            for (int i = 0; i < InfraLevels.Count; i++)
+            {
+                var f = InfraLevels[i];
+                if (f == null || string.IsNullOrWhiteSpace(f.Id) || f.ClientCapacity < 1 || f.MonthlyCostCents < 0 || f.UpgradeCostCents < 0)
+                    throw new InvalidOperationException($"Infraestrutura {i} inválida.");
+                if (i > 0 && f.ClientCapacity <= InfraLevels[i - 1].ClientCapacity)
+                    throw new InvalidOperationException($"Capacidade da infraestrutura {f.Id} precisa crescer.");
+            }
+            RequireProbability(InfraIncidentBaseChance, nameof(InfraIncidentBaseChance));
+            RequireProbability(InfraIncidentMaxChance, nameof(InfraIncidentMaxChance));
+            if (InfraIncidentChancePerOverload < 0 || InfraIncidentSatisfactionPenalty < 0)
+                throw new InvalidOperationException("Parâmetros de incidente inválidos.");
+            RequireRange(InfraIncidentMinEffort, InfraIncidentMaxEffort, "esforço de incidente");
         }
 
         private static void ValidateDefinition(TaskDefinition t, HashSet<string> ids)
@@ -272,6 +363,80 @@ namespace Game.Core.Config
             Id = id;
             Capacity = capacity;
             MonthlyRentCents = monthlyRentCents;
+            UpgradeCostCents = upgradeCostCents;
+        }
+    }
+
+    /// <summary>Nova linha de produto (outro documento fiscal). O Id é também a chave da feature e da tarefa.</summary>
+    [Serializable]
+    public sealed class ProductLineDefinition
+    {
+        public string Id;
+        /// <summary>Índice mínimo em <c>OfficeTiers</c> para começar o desenvolvimento.</summary>
+        public int RequiredOfficeTier;
+        /// <summary>Linha que precisa estar lançada antes (null = nenhuma).</summary>
+        public string RequiresLineId;
+        public double DevelopmentEffort;
+        /// <summary>Custo único ao iniciar (homologação, certificados, consultoria fiscal).</summary>
+        public long LaunchCostCents;
+        /// <summary>Acréscimo na mensalidade de quem contrata o módulo.</summary>
+        public long AddOnFeeCents;
+        /// <summary>Clientes novos esperados a mais por dia depois do lançamento (mercado novo).</summary>
+        public double LeadBonusPerDay;
+
+        public ProductLineDefinition() { }
+
+        public ProductLineDefinition(string id, int requiredOfficeTier, string requiresLineId, double effort,
+            long launchCostCents, long addOnFeeCents, double leadBonusPerDay)
+        {
+            Id = id;
+            RequiredOfficeTier = requiredOfficeTier;
+            RequiresLineId = requiresLineId;
+            DevelopmentEffort = effort;
+            LaunchCostCents = launchCostCents;
+            AddOnFeeCents = addOnFeeCents;
+            LeadBonusPerDay = leadBonusPerDay;
+        }
+    }
+
+    [Serializable]
+    public sealed class MarketingCampaignDefinition
+    {
+        public string Id;
+        public long CostCents;
+        public int DurationDays;
+        public double ExtraLeadsPerDay;
+        /// <summary>Reputação ganha ao lançar a campanha (visibilidade de marca).</summary>
+        public int ReputationGain;
+
+        public MarketingCampaignDefinition() { }
+
+        public MarketingCampaignDefinition(string id, long costCents, int durationDays, double extraLeadsPerDay, int reputationGain)
+        {
+            Id = id;
+            CostCents = costCents;
+            DurationDays = durationDays;
+            ExtraLeadsPerDay = extraLeadsPerDay;
+            ReputationGain = reputationGain;
+        }
+    }
+
+    [Serializable]
+    public sealed class InfraLevelDefinition
+    {
+        public string Id;
+        /// <summary>Clientes atendidos sem degradação.</summary>
+        public int ClientCapacity;
+        public long MonthlyCostCents;
+        public long UpgradeCostCents;
+
+        public InfraLevelDefinition() { }
+
+        public InfraLevelDefinition(string id, int clientCapacity, long monthlyCostCents, long upgradeCostCents)
+        {
+            Id = id;
+            ClientCapacity = clientCapacity;
+            MonthlyCostCents = monthlyCostCents;
             UpgradeCostCents = upgradeCostCents;
         }
     }

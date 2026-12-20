@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Game.Core.Save;
@@ -112,12 +112,14 @@ namespace Game.Infrastructure.Save
                 throw new SaveFormatException("Coleções obrigatórias ausentes no save.");
             if (s.Reputation < 0 || s.Reputation > 100) throw new SaveFormatException("Reputação fora de 0–100.");
             if (s.OfficeTier < 0) throw new SaveFormatException("Nível de escritório inválido.");
+            if (s.InfraLevel < 0) throw new SaveFormatException("Nível de infraestrutura inválido.");
             if (s.Employees.Count == 0 || !s.Employees.Exists(e => e != null && e.IsFounder))
                 throw new SaveFormatException("Save sem fundador.");
             foreach (var c in s.Clients)
             {
                 if (c == null || double.IsNaN(c.Satisfaction) || c.Satisfaction < 0 || c.Satisfaction > 100)
                     throw new SaveFormatException("Satisfação de cliente fora de 0–100.");
+                if (c.AddOns == null) throw new SaveFormatException("Cliente sem lista de módulos.");
             }
             foreach (var n in s.TechnicalNotes)
             {

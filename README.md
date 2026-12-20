@@ -7,6 +7,7 @@ fiscais eletrônicos brasileiros e a transforma numa grande empresa de tecnologi
 - o escritório 3D com funcionários animados;
 - o backlog com prioridades;
 - contratação, demissão e mudança de escritório;
+- novas linhas de produto (NFC-e, NFS-e, CT-e, MDF-e, EFD, IBS/CBS) e investimentos em infraestrutura, marketing e treinamento;
 - clientes com satisfação, suporte com SLA e Notas Técnicas com prazo;
 - finanças com folha, aluguel e impostos;
 - salvamento.

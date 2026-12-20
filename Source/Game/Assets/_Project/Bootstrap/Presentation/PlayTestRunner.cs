@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Game.Core;
+using Game.Core.Systems;
 using UnityEngine;
 
 namespace Game.Bootstrap.Presentation
@@ -90,6 +91,24 @@ namespace Game.Bootstrap.Presentation
             Check(_ctl.Layout != null && _ctl.Layout.Seats.Count == sim.OfficeCapacity, "escritório reconstruído com mesas = capacidade");
             yield return Shot("08-sala-comercial");
 
+            // Produtos e investimentos. Só para o teste: o MVP é dado como pronto e o caixa é reforçado,
+            // para exercitar os comandos pela HUD sem esperar semanas de jogo.
+            _ctl.SetSpeed(0);
+            sim.State.Product.IsMarketReady = true;
+            sim.State.CashCents = Math.Max(sim.State.CashCents, 200_000_00);
+            Check(_ctl.Run(() => sim.Execute(new StartProductLineCommand("linha.nfce"))), "início de linha de produto");
+            Check(ProductLines.IsInDevelopment(sim.State, "linha.nfce"), "linha em desenvolvimento no backlog");
+            Check(_ctl.Run(() => sim.Execute(new LaunchMarketingCommand("mkt.digital"))), "campanha de marketing");
+            Check(_ctl.Run(() => sim.Execute(new TrainEmployeeCommand(sim.State.Employees[0].Id))), "treinamento");
+            Check(_ctl.Run(() => sim.Execute(new UpgradeInfraCommand())) && sim.State.InfraLevel == 1, "upgrade de infraestrutura");
+            _ctl.Hud.Open(HudPanel.Products);
+            yield return Wait(0.6f);
+            yield return Shot("10-painel-produtos");
+            _ctl.Hud.Open(HudPanel.Investments);
+            yield return Wait(0.6f);
+            yield return Shot("11-painel-investimentos");
+            _ctl.Hud.Open(HudPanel.None);
+
             long savedAt = sim.State.NowMinutes;
             _ctl.SetSpeed(0);
             _ctl.SaveGame();
@@ -99,6 +118,8 @@ namespace Game.Bootstrap.Presentation
             _ctl.ContinueGame();
             Check(_ctl.Simulation != null && _ctl.Simulation.State.NowMinutes == savedAt, "carregou o save no mesmo instante");
             Check(_ctl.Simulation != null && _ctl.Simulation.State.OfficeTier == 1, "save preserva o escritório");
+            Check(_ctl.Simulation != null && _ctl.Simulation.State.InfraLevel == 1 && _ctl.Simulation.State.MarketingCampaignId == "mkt.digital",
+                "save preserva infraestrutura e campanha");
             yield return Wait(1f);
 
             _ctl.TogglePauseMenu();

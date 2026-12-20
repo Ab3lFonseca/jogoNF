@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace Game.Core.State
@@ -38,6 +38,12 @@ namespace Game.Core.State
         public int OfficeTier;
         /// <summary>Candidatos disponíveis para contratação nesta semana (esquema v3).</summary>
         public List<CandidateState> Candidates = new List<CandidateState>();
+
+        /// <summary>Índice em <c>SimulationConfig.InfraLevels</c>: 0 = VPS (esquema v4).</summary>
+        public int InfraLevel;
+        /// <summary>Campanha de marketing em andamento; vazio = nenhuma (esquema v4).</summary>
+        public string MarketingCampaignId = string.Empty;
+        public long MarketingEndsAtMinutes;
 
         public int AllocateId() => NextId++;
     }
@@ -94,6 +100,10 @@ namespace Game.Core.State
         public int CurrentTaskId;
         /// <summary>Contratação; a produtividade sobe durante o período de integração (esquema v3).</summary>
         public long HiredAtMinutes;
+        /// <summary>Último treinamento; <see cref="NeverTrained"/> = nunca (esquema v4).</summary>
+        public long LastTrainedAtMinutes = NeverTrained;
+
+        public const long NeverTrained = -1;
     }
 
     [Serializable]
@@ -168,6 +178,8 @@ namespace Game.Core.State
         public long SignedAtMinutes;
         /// <summary>Satisfação, 0 a 100. Abaixo do limiar de churn, há risco de cancelamento no fechamento do mês (esquema v2).</summary>
         public double Satisfaction = ClientDefaults.InitialSatisfaction;
+        /// <summary>Linhas de produto contratadas além da NF-e; cada uma já está somada à mensalidade (esquema v4).</summary>
+        public List<string> AddOns = new List<string>();
     }
 
     public static class ClientDefaults

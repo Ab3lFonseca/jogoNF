@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Game.Core.Config;
 using Game.Core.Events;
 using Game.Core.Kernel;
@@ -8,7 +8,7 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Fechamento mensal no primeiro minuto de cada mês: recebe as mensalidades e paga imposto sobre a
-    /// receita, aluguel do escritório, salários, encargos dos contratados e custo por funcionário.
+    /// receita, aluguel do escritório, infraestrutura, salários, encargos dos contratados e custo por funcionário.
     /// Três meses seguidos com caixa negativo levam à falência. Empréstimos e pro rata ficam para depois.
     /// </summary>
     public sealed class FinanceSystem : ISimulationSystem
@@ -36,7 +36,8 @@ namespace Game.Core.Systems
         /// <summary>Folha e custos fixos previstos para o próximo fechamento, sem imposto (a receita ainda não é conhecida).</summary>
         public static Money ProjectedMonthlyCosts(SimulationConfig config, GameState state)
         {
-            var total = new Money(config.OfficeTiers[ClampTier(config, state.OfficeTier)].MonthlyRentCents);
+            var total = new Money(config.OfficeTiers[ClampTier(config, state.OfficeTier)].MonthlyRentCents
+                + InfrastructureSystem.Level(config, state).MonthlyCostCents);
             foreach (var e in state.Employees) total += MonthlyCost(config, e);
             return total;
         }
@@ -59,7 +60,8 @@ namespace Game.Core.Systems
             }
 
             var taxes = new Money(RoundCents(revenue.Cents * _config.RevenueTaxRate));
-            var expenses = taxes + new Money(_config.OfficeTiers[ClampTier(_state.OfficeTier)].MonthlyRentCents);
+            var expenses = taxes + new Money(_config.OfficeTiers[ClampTier(_state.OfficeTier)].MonthlyRentCents)
+                + new Money(InfrastructureSystem.Level(_config, _state).MonthlyCostCents);
             foreach (var employee in _state.Employees) expenses += MonthlyCost(_config, employee);
 
             var cash = new Money(_state.CashCents) + revenue - expenses;

@@ -280,7 +280,15 @@ namespace Game.Bootstrap.Presentation
             _subscriptions.Add(bus.Subscribe<TechnicalNotePublished>(e => _hud.Toast($"SEFAZ publicou a NT {e.Code}: vigência em {Texts.Date(e.EffectiveAt)}. Já está no Backlog.", "fiscal")));
             _subscriptions.Add(bus.Subscribe<TechnicalNoteDelivered>(e => _hud.Toast($"NT {e.Code} entregue{(e.Late ? " com atraso" : " no prazo")}.", e.Late ? "fiscal" : "good")));
             _subscriptions.Add(bus.Subscribe<TechnicalNoteMissed>(e => _hud.Toast($"NT {e.Code} entrou em vigência sem entrega: notas dos clientes sendo rejeitadas!", "bad")));
-            _subscriptions.Add(bus.Subscribe<FeatureReleased>(e => _hud.Toast($"Lançado: {Texts.Name(e.FeatureId)} (v{e.ProductVersion})", "good")));
+            _subscriptions.Add(bus.Subscribe<FeatureReleased>(e => _hud.Toast(e.FeatureId.StartsWith("linha.")
+                ? $"Nova linha no mercado: {Texts.Name(e.FeatureId)}. Clientes já podem contratar o módulo."
+                : $"Lançado: {Texts.Name(e.FeatureId)} (v{e.ProductVersion})", "good")));
+            _subscriptions.Add(bus.Subscribe<ProductLineStarted>(e => _hud.Toast($"Desenvolvimento de {Texts.Name(e.LineId)} começou ({Texts.Money(e.Cost, false)}). Já está no Backlog.", null)));
+            _subscriptions.Add(bus.Subscribe<MarketingCampaignStarted>(e => _hud.Toast($"Campanha no ar: {Texts.Name(e.CampaignId)} até {Texts.Date(e.EndsAt)}.", "good")));
+            _subscriptions.Add(bus.Subscribe<MarketingCampaignEnded>(e => _hud.Toast($"A campanha {Texts.Name(e.CampaignId)} terminou.", null)));
+            _subscriptions.Add(bus.Subscribe<EmployeeTrained>(e => _hud.Toast($"{e.Name} concluiu o treinamento (habilidade {e.NewSkill}).", "good")));
+            _subscriptions.Add(bus.Subscribe<InfraUpgraded>(e => _hud.Toast($"Infraestrutura migrada para {Texts.Name(e.LevelId)}.", "good")));
+            _subscriptions.Add(bus.Subscribe<InfraIncident>(e => _hud.Toast($"Queda no servidor: {e.Clients} clientes para capacidade de {e.Capacity}. Melhore a infraestrutura!", "bad", "infra.incident")));
             _subscriptions.Add(bus.Subscribe<ProductBecameMarketReady>(e => _hud.Toast("O emissor está no mercado! Os primeiros clientes já podem assinar.", "good")));
             _subscriptions.Add(bus.Subscribe<EmployeeHired>(e => _hud.Toast($"{e.Name} entrou para a equipe (habilidade {e.Skill}).", "good")));
             _subscriptions.Add(bus.Subscribe<EmployeeFired>(e => _hud.Toast($"{e.Name} saiu da equipe. Rescisão: {Texts.Money(e.Severance, false)}.", "bad")));
@@ -366,6 +374,17 @@ namespace Game.Bootstrap.Presentation
                 case "task.not_found": return "Tarefa não encontrada.";
                 case "task.invalid_priority": return "A prioridade vai de P0 a P5.";
                 case "task.already_done": return "Essa tarefa já foi concluída.";
+                case "product.not_ready": return "Termine o MVP do emissor antes.";
+                case "line.unknown": return "Linha de produto desconhecida.";
+                case "line.already_launched": return "Essa linha já está no mercado.";
+                case "line.in_development": return "Essa linha já está em desenvolvimento.";
+                case "line.office_required": return "Essa linha exige um escritório maior (equipe e estrutura).";
+                case "line.requires_other": return "Essa linha depende de outra que ainda não foi lançada.";
+                case "campaign.unknown": return "Campanha desconhecida.";
+                case "campaign.active": return "Já existe uma campanha no ar.";
+                case "employee.max_skill": return "Habilidade já está no máximo.";
+                case "training.cooldown": return "Essa pessoa foi treinada há pouco tempo.";
+                case "infra.max_level": return "A infraestrutura já está no nível máximo.";
                 default: return "Ação não permitida (" + code + ").";
             }
         }

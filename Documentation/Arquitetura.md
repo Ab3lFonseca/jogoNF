@@ -55,13 +55,18 @@ Game.PlayMode.Tests ──► todos           (PlayMode)
 **Implementado hoje (2026-12-20, versão simplificada do fluxo acima).** Ordem fixa em `Simulation.cs`:
 `WorkSystem` (trabalho, maior prioridade primeiro) → `RegulatorySystem` (publica NTs, detecta entrega,
 vigência e atraso) → `BacklogGenerationSystem` (bugs diários e pedidos mensais de clientes) →
-`ClientSystem` (aquisição) → `RecruitmentSystem` (candidatos: renovação às segundas, expiração diária) →
-`CustomerSuccessSystem` (satisfação diária e churn no 1º minuto do mês) → `FinanceSystem` (fechamento:
-impostos, aluguel e folha com encargos). O churn roda antes do fechamento, então quem cancela não paga o mês.
+`ClientSystem` (aquisição, módulos adicionais e fim da campanha de marketing) → `InfrastructureSystem`
+(incidentes quando a carteira passa da capacidade) → `RecruitmentSystem` (candidatos: renovação às segundas,
+expiração diária) → `CustomerSuccessSystem` (satisfação diária e churn no 1º minuto do mês) → `FinanceSystem`
+(fechamento: impostos, aluguel, infraestrutura e folha com encargos). O churn roda antes do fechamento, então quem cancela não paga o mês.
 Desde 2026-12-20 há chamados de suporte por cliente, com SLA (`BacklogGenerationSystem` abre, `WorkSystem`
 resolve, `CustomerSuccessSystem` penaliza o atraso). Comandos do jogador (`HireCandidateCommand`,
-`FireEmployeeCommand`, `UpgradeOfficeCommand`, `SetTaskPriorityCommand`) rodam fora do tick e publicam
+`FireEmployeeCommand`, `UpgradeOfficeCommand`, `SetTaskPriorityCommand`, `StartProductLineCommand`,
+`LaunchMarketingCommand`, `TrainEmployeeCommand`, `UpgradeInfraCommand`) rodam fora do tick e publicam
 seus eventos na hora (`Simulation.PublishNow`).
+Linhas de produto não têm estado próprio: a linha está lançada quando seu Id está em `Product.Features` e em
+desenvolvimento enquanto existir a tarefa aberta de mesmo `DefinitionId` (`ProductLines`). Assim a tarefa
+reaproveita o fluxo normal de trabalho e lançamento, e o save só guarda os módulos contratados por cliente.
 Os sistemas leem o estado uns dos outros por funções estáticas puras (ex.: `RegulatorySystem.IsNonCompliant`),
 e o barramento de eventos serve à apresentação e aos relatórios.
 
@@ -77,7 +82,7 @@ O núcleo simula o progresso mesmo sem a apresentação. A posição 3D é cosm�
 | Classe | Papel |
 |---|---|
 | `GameController` | Relógio (pausa, 1×, 2×, 4×; noites e fins de semana 6× mais rápidos), ligação com o barramento, menus, salvamento |
-| `GameHud` | UI Toolkit montada em código: barra superior, alerta fiscal, 6 painéis, notificações, cartão do funcionário selecionado, menus |
+| `GameHud` | UI Toolkit montada em código: barra superior, alerta fiscal, 8 painéis, notificações, cartão do funcionário selecionado, menus |
 | `OfficeBuilder` | Monta o escritório do nível atual (mesas = capacidade, copa, descanso, quadro com a NT da vez) e gera o NavMesh |
 | `EmployeeDirector` / `EmployeeAvatar` | Um avatar por funcionário: chega às 9h, senta na mesa se tem tarefa, vai ao café com energia baixa, sai às 18h |
 | `CameraRig` | Visão de deus com pan, giro em passos de 45° e zoom |
@@ -91,10 +96,11 @@ ainda não existe: o avatar só reflete o estado do núcleo.
 
 - Arquivo JSON (System.Text.Json se estiver disponível no runtime da Unity; senão, `Newtonsoft.Json` via pacote oficial `com.unity.nuget.newtonsoft-json`) com `schemaVersion`.
 - Migrações encadeadas `v1 → v2 → …`, testadas com saves de fixture. Ficam em
-  `Infrastructure/Save/SaveMigrations.cs` e são registradas por padrão no `JsonSaveSerializer`. Esquema atual: **v3**
+  `Infrastructure/Save/SaveMigrations.cs` e são registradas por padrão no `JsonSaveSerializer`. Esquema atual: **v4**
   (v1→v2 acrescenta satisfação de clientes, prioridade e origem das tarefas, Notas Técnicas, agenda do fisco e
   contador de churn; v2→v3 acrescenta nível de escritório, candidatos, data de contratação, cliente do chamado e
-  data de conclusão das tarefas). Uma migração publicada nunca é alterada: cria-se a próxima.
+  data de conclusão das tarefas; v3→v4 acrescenta nível de infraestrutura, campanha de marketing, último
+  treinamento e módulos contratados por cliente). Uma migração publicada nunca é alterada: cria-se a próxima.
 - Slot único `slot1`, com salvamento automático a cada fechamento de mês e ao fechar o jogo. O teste automatizado
   da interface usa o slot `playtest`.
 - Escrita atômica: grava `arquivo.tmp`, valida e renomeia. Mantém um `.bak` do save anterior.

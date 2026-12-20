@@ -37,11 +37,19 @@
   - **Jogador passivo (2 anos):** estagna em 13–28 clientes, com churn alto.
   - **Pendência:** no fim do 3º ano o caixa acumula sem ter onde gastar. Faltam destinos para o dinheiro (marketing, treinamento, benefícios, produtos novos).
 - 2026-12-20: armadilha de começo de jogo. Contratar e mudar de escritório no dia 1, sem produto no mercado, leva à falência antes da 1ª Nota Técnica (R$ 20 mil iniciais contra cerca de R$ 13 mil/mês de custos). É a consequência pretendida de uma decisão ruim, mas o primeiro jogo de quem testa pode acabar assim. Os painéis mostram custos e aluguel antes da decisão. O smoke test passou a fazer essas ações no fim, com aporte de caixa só no teste, porque ele valida comandos e save, não balanceamento.
+- 2026-12-20: destinos para o caixa e progressão de produto (save v4): linhas de produto, marketing, treinamento e infraestrutura. As linhas mais caras exigem escritório maior, então mudar de escritório passa a ser uma decisão de produto, não só de lotação. O gestor do harness passou a investir (infraestrutura antes de lotar, uma linha por vez, campanha e treino só com 4 meses de custo fixo de reserva) e a mudar de escritório para destravar a próxima linha. Resultado (3 anos, 5 seeds):
+  - NFC-e e NFS-e saem no 2º ou no começo do 3º ano. CT-e, MDF-e, EFD e IBS/CBS saem no 3º; 4 a 6 linhas são iniciadas, conforme o seed.
+  - O jogo termina com 376–628 clientes, 0,7–1,5 módulo por cliente, 4–7 pessoas, receita de R$ 125–272 mil/mês e R$ 350–720 mil em caixa.
+  - Nenhum incidente de infraestrutura, porque o gestor migra antes de lotar. O teste unitário cobre a queda.
+  - A adoção de módulos começou em 0,3%/dia com 35% na assinatura e saía em 2,7 módulos por cliente, forte demais. Ficou em 0,12%/dia e 25%.
+  - **Pendência:** o caixa ainda acumula no 3º ano (R$ 350–720 mil). Faltam destinos recorrentes de fim de jogo: benefícios e salários, concorrentes, eventos.
+  - **Não resolvido:** a crise do 1º ano, quando o fundador sozinho afoga com cerca de 40–60 clientes. O gestor não contrata porque exige 3 meses de reserva, e um jogador humano provavelmente contrataria antes.
 - 2026-12-20: a captura do menu feita aos 1,5–3 s após abrir saiu escura. Era o fade da splash "Made with Unity", obrigatória na licença Personal, e não um defeito.
 
 ## Pendentes
 - Modelo comercial (sugestão: premium na Steam).
-- Destinos para o caixa no fim de jogo (ver achado acima).
+- Destinos recorrentes para o caixa no fim de jogo: benefícios e salários, concorrentes, eventos. Linhas de produto, marketing, treinamento e infraestrutura já existem.
+- Crise do 1º ano com o fundador sozinho (ver achado acima).
 - Camada de decisão dos funcionários (Utility AI); hoje o avatar só espelha o núcleo.
 - Áudio (nenhum som ainda) e localização em inglês (os textos estão centralizados em `Presentation/Texts.cs`).
 - Assets URP por nível de qualidade (hoje todos usam `URP_PC`).

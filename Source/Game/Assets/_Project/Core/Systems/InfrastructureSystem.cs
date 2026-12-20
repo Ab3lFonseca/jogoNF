@@ -1,0 +1,57 @@
+using System;
+using Game.Core.Config;
+using Game.Core.Events;
+using Game.Core.Kernel;
+using Game.Core.State;
+
+namespace Game.Core.Systems
+{
+    /// <summary>
+    /// Infraestrutura de emissão. Uma vez por dia, se a carteira passa da capacidade do nível atual,
+    /// há chance de incidente: a satisfação de todos cai e um incidente entra no backlog como bug.
+    /// O custo mensal do nível entra no fechamento (<see cref="FinanceSystem"/>).
+    /// </summary>
+    public sealed class InfrastructureSystem : ISimulationSystem
+    {
+        public const string IncidentId = "infra.incidente";
+
+        private readonly GameState _state;
+        private readonly SimulationConfig _config;
+        private readonly EventBus _bus;
+        private readonly DeterministicRandom _rng;
+
+        public InfrastructureSystem(GameState state, SimulationConfig config, EventBus bus, DeterministicRandom rng)
+        {
+            _state = state ?? throw new ArgumentNullException(nameof(state));
+            _config = config ?? throw new ArgumentNullException(nameof(config));
+            _bus = bus ?? throw new ArgumentNullException(nameof(bus));
+            _rng = rng ?? throw new ArgumentNullException(nameof(rng));
+        }
+
+        public static InfraLevelDefinition Level(SimulationConfig config, GameState state) =>
+            config.InfraLevels[Math.Max(0, Math.Min(config.InfraLevels.Count - 1, state.InfraLevel))];
+
+        /// <summary>Chance diária de incidente com a carteira atual (0 dentro da capacidade).</summary>
+        public static double IncidentChance(SimulationConfig config, GameState state)
+        {
+            int capacity = Level(config, state).ClientCapacity;
+            int clients = state.Clients.Count;
+            if (clients <= capacity) return 0.0;
+            double overload = (clients - capacity) / (double)capacity;
+            return Math.Min(config.InfraIncidentMaxChance, config.InfraIncidentBaseChance + config.InfraIncidentChancePerOverload * overload);
+        }
+
+        public void Tick(in TickContext context)
+        {
+            if (!context.Now.IsStartOfDay || !_state.Product.IsMarketReady) return;
+            double chance = IncidentChance(_config, _state);
+            if (chance <= 0 || !_rng.Chance(chance)) return;
+
+            foreach (var client in _state.Clients)
+                client.Satisfaction = Math.Max(0.0, client.Satisfaction - _config.InfraIncidentSatisfactionPenalty);
+            var task = Backlog.Add(_state, _bus, context.Now, IncidentId, TaskKind.Bug,
+                _rng.NextInt(_config.InfraIncidentMinEffort, _config.InfraIncidentMaxEffort + 1));
+            _bus.Publish(new InfraIncident(context.Now, task.Id, _state.Clients.Count, Level(_config, _state).ClientCapacity));
+        }
+    }
+}

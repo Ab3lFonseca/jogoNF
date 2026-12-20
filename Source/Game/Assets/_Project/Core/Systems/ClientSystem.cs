@@ -28,13 +28,57 @@ namespace Game.Core.Systems
 
         public void Tick(in TickContext context)
         {
-            if (!context.Now.IsStartOfDay || !_state.Product.IsMarketReady) return;
+            if (!context.Now.IsStartOfDay) return;
+            ExpireMarketing(context.Now);
+            if (!_state.Product.IsMarketReady) return;
 
-            double expected = _config.BaseDailyLeadChance + _state.Reputation * _config.LeadChancePerReputation;
+            double expected = ExpectedLeadsPerDay(_config, _state, context.Now);
             int leads = (int)Math.Floor(expected);
             if (_rng.Chance(expected - leads)) leads++;
             leads = Math.Min(leads, _config.MaxLeadsPerDay);
+            AdoptAddOns();
             for (int i = 0; i < leads; i++) SignClient(context.Now);
+        }
+
+        /// <summary>Clientes novos esperados por dia: base + reputação + linhas lançadas + campanha ativa.</summary>
+        public static double ExpectedLeadsPerDay(SimulationConfig config, GameState state, GameTime now)
+        {
+            double expected = config.BaseDailyLeadChance + state.Reputation * config.LeadChancePerReputation
+                + ProductLines.LeadBonus(config, state);
+            var campaign = ActiveCampaign(config, state, now);
+            if (campaign != null) expected += campaign.ExtraLeadsPerDay;
+            return expected;
+        }
+
+        public static MarketingCampaignDefinition ActiveCampaign(SimulationConfig config, GameState state, GameTime now)
+        {
+            if (string.IsNullOrEmpty(state.MarketingCampaignId) || now.TotalMinutes >= state.MarketingEndsAtMinutes) return null;
+            foreach (var c in config.MarketingCampaigns)
+                if (c.Id == state.MarketingCampaignId) return c;
+            return null;
+        }
+
+        private void ExpireMarketing(GameTime now)
+        {
+            if (string.IsNullOrEmpty(_state.MarketingCampaignId) || now.TotalMinutes < _state.MarketingEndsAtMinutes) return;
+            string id = _state.MarketingCampaignId;
+            _state.MarketingCampaignId = string.Empty;
+            _state.MarketingEndsAtMinutes = 0;
+            _bus.Publish(new MarketingCampaignEnded(now, id));
+        }
+
+        /// <summary>Clientes satisfeitos contratam, aos poucos, os módulos lançados que ainda não têm.</summary>
+        private void AdoptAddOns()
+        {
+            foreach (var line in _config.ProductLines)
+            {
+                if (!ProductLines.IsLaunched(_state, line.Id)) continue;
+                foreach (var client in _state.Clients)
+                {
+                    if (client.Satisfaction < _config.AddOnMinSatisfaction || client.AddOns.Contains(line.Id)) continue;
+                    if (_rng.Chance(_config.AddOnDailyAdoptionChance)) ProductLines.Adopt(client, line);
+                }
+            }
         }
 
         private void SignClient(GameTime now)
@@ -52,6 +96,9 @@ namespace Game.Core.Systems
                 MonthlyFeeCents = Money.FromReais(feeReais).Cents,
                 SignedAtMinutes = now.TotalMinutes,
             };
+            foreach (var line in _config.ProductLines)
+                if (ProductLines.IsLaunched(_state, line.Id) && _rng.Chance(_config.AddOnChanceAtSigning))
+                    ProductLines.Adopt(client, line);
             _state.Clients.Add(client);
             _bus.Publish(new ClientSigned(now, client.Id, new Money(client.MonthlyFeeCents)));
         }
