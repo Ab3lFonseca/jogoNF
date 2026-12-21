@@ -4,6 +4,8 @@
     flex-grow: 1;
     color: rgb(232, 236, 240);
     font-size: 15px;
+    /* Fonte do projeto: sem ela, a UI usa a que o Windows oferecer. O peso bold aponta para InterSemiBold. */
+    -unity-font-definition: url("Fonts/InterRegular.asset");
 }
 
 .top-bar {

@@ -174,7 +174,7 @@ namespace Game.Core.Tests
             Assert.That(FinanceSystem.MonthlyCost(config, intern).Cents, Is.EqualTo(intern.MonthlySalaryCents + config.InternOverheadMonthlyCents), "Sem encargos de CLT.");
 
             // Rendimento: metade de alguém com a mesma habilidade.
-            var twin = new EmployeeState { Skill = intern.Skill, HiredAtMinutes = intern.HiredAtMinutes };
+            var twin = new EmployeeState { Skill = intern.Skill, HiredAtMinutes = intern.HiredAtMinutes, Role = intern.Role, Morale = intern.Morale };
             Assert.That(Workload.WeeklyPoints(config, s, intern, sim.Now), Is.EqualTo(Workload.WeeklyPoints(config, s, twin, sim.Now) * config.InternWorkFactor).Within(1e-9));
 
             int skill = intern.Skill;

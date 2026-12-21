@@ -243,7 +243,6 @@ namespace Game.Bootstrap.Presentation
             // Letreiro com o nome da empresa na parede do fundo.
             layout.Sign = Text(root, "Sign", new Vector3(sizeX / 2f, 2.15f, sizeZ - 0.07f), Quaternion.identity, 0.055f, new Color(0.07f, 0.42f, 0.40f), TextAnchor.MiddleCenter);
             layout.Sign.text = companyName;
-            layout.Sign.fontStyle = FontStyle.Bold;
         }
 
         // ---------- utilitários ----------
@@ -317,7 +316,8 @@ namespace Game.Bootstrap.Presentation
         {
             get
             {
-                if (_font == null) _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                if (_font == null) _font = Resources.Load<Font>("Fonts/Inter-SemiBold")
+                    ?? throw new InvalidOperationException("Fonte ausente: Resources/Fonts/Inter-SemiBold");
                 return _font;
             }
         }

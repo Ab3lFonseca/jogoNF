@@ -19,6 +19,8 @@ namespace Game.Infrastructure.Save
             serializer.RegisterMigration(4, V4ToV5);
             serializer.RegisterMigration(5, V5ToV6);
             serializer.RegisterMigration(6, V6ToV7);
+            serializer.RegisterMigration(7, V7ToV8);
+            serializer.RegisterMigration(8, V8ToV9);
         }
 
         /// <summary>
@@ -200,6 +202,35 @@ namespace Game.Infrastructure.Save
             }
             state.Remove("MarketingCampaignId");
             state.Remove("MarketingEndsAtMinutes");
+        }
+
+        /// <summary>v7 → v8: a equipe e os candidatos viram desenvolvedores com moral neutra (rendem o mesmo de antes), sem benefícios.</summary>
+        public static void V7ToV8(JObject root)
+        {
+            if (!(root["State"] is JObject state)) throw new Core.Save.SaveFormatException("Save v7 sem estado.");
+            foreach (string list in new[] { "Employees", "Candidates" })
+            {
+                if (!(state[list] is JArray people)) continue;
+                foreach (var p in people)
+                {
+                    if (!(p is JObject person)) continue;
+                    if (person["Role"] == null) person["Role"] = nameof(EmployeeRole.Developer);
+                    if (list != "Employees") continue;
+                    if (person["RoleSinceMinutes"] == null) person["RoleSinceMinutes"] = 0;
+                    if (person["Morale"] == null) person["Morale"] = EmployeeState.DefaultMorale;
+                }
+            }
+            if (state["Benefits"] == null) state["Benefits"] = new JArray();
+            if (state["BenefitsAccruedCents"] == null) state["BenefitsAccruedCents"] = 0;
+        }
+
+        /// <summary>v8 → v9: sem investidor e nenhuma meta de fase registrada (as já alcançadas são reconhecidas no dia seguinte).</summary>
+        public static void V8ToV9(JObject root)
+        {
+            if (!(root["State"] is JObject state)) throw new Core.Save.SaveFormatException("Save v8 sem estado.");
+            if (state["Investor"] == null) state["Investor"] = JObject.FromObject(new InvestorState());
+            if (state["IsFounderOusted"] == null) state["IsFounderOusted"] = false;
+            if (state["CompletedGoals"] == null) state["CompletedGoals"] = new JArray();
         }
 
         /// <summary>O enum é gravado como texto (StringEnumConverter), mas aceita número por robustez.</summary>

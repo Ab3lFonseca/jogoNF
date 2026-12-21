@@ -29,7 +29,7 @@ namespace Game.Core.Tests
             foreach (var c in state.Candidates.Where(c => !c.IsIntern))
             {
                 Assert.That(c.Skill, Is.InRange(config.CandidateMinSkill, config.CandidateMaxSkill));
-                double market = config.SalaryBaseCents + config.SalaryPerSkillPointCents * (double)c.Skill;
+                double market = (config.SalaryBaseCents + config.SalaryPerSkillPointCents * (double)c.Skill) * People.Role(config, c.Role).SalaryFactor;
                 Assert.That(c.MonthlySalaryCents, Is.InRange((long)(market * (1 - config.SalaryJitter)) - 5_000, (long)(market * (1 + config.SalaryJitter)) + 5_000));
                 Assert.That(c.MonthlySalaryCents % 5_000, Is.Zero, "Arredondado para R$ 50.");
                 Assert.That(c.Name, Does.Contain(" "));

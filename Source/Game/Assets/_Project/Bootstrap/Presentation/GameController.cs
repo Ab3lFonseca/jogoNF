@@ -293,6 +293,16 @@ namespace Game.Bootstrap.Presentation
             _subscriptions.Add(bus.Subscribe<InfraIncident>(e => _hud.Toast($"Queda no servidor: {e.Clients} clientes para capacidade de {e.Capacity}. Melhore a infraestrutura!", "bad", "infra.incident")));
             _subscriptions.Add(bus.Subscribe<ProductBecameMarketReady>(e => _hud.Toast("O emissor está no mercado! Os primeiros clientes já podem assinar.", "good")));
             _subscriptions.Add(bus.Subscribe<EmployeeHired>(e => _hud.Toast($"{e.Name} entrou para a equipe (habilidade {e.Skill}).", "good")));
+            _subscriptions.Add(bus.Subscribe<EmployeeAtRisk>(e => _hud.Toast($"{e.Name} está insatisfeito(a) e pode pedir demissão. Veja o motivo em Investir → Pessoas.", "bad")));
+            _subscriptions.Add(bus.Subscribe<EmployeeResigned>(e => _hud.Toast($"{e.Name} pediu demissão (moral {e.Morale:0}). Reputação -{sim.Config.ReputationLossPerResignation} e a equipe ficou abalada.", "bad")));
+            _subscriptions.Add(bus.Subscribe<TeamClimateChangedReputation>(e => _hud.Toast(e.Change > 0
+                ? $"O bom clima da equipe corre no mercado: reputação +{e.Change}."
+                : $"O clima ruim da equipe corre no mercado: reputação {e.Change}.", e.Change > 0 ? "good" : "bad")));
+            _subscriptions.Add(bus.Subscribe<EmployeeRoleChanged>(e => _hud.Toast($"{e.Name} mudou para {Texts.Role(e.Role)} e está em integração.", null)));
+            _subscriptions.Add(bus.Subscribe<SalaryAdjusted>(e => _hud.Toast($"Salário de {e.Name} ajustado para {Texts.Money(e.NewSalary, false)}.", "good")));
+            _subscriptions.Add(bus.Subscribe<BenefitChanged>(e => _hud.Toast(e.Enabled
+                ? $"{Texts.Name(e.BenefitId)} agora vale para toda a equipe."
+                : $"{Texts.Name(e.BenefitId)} cortado: a moral da equipe caiu.", e.Enabled ? "good" : "bad")));
             _subscriptions.Add(bus.Subscribe<EmployeeFired>(e => _hud.Toast($"{e.Name} saiu da equipe. Rescisão: {Texts.Money(e.Severance, false)}.", "bad")));
             _subscriptions.Add(bus.Subscribe<FounderFocusChanged>(e => _hud.Toast($"Fundador agora foca em {Texts.Focus(e.Focus).ToLowerInvariant()}.", null, "founder.focus")));
             _subscriptions.Add(bus.Subscribe<WaitlistGaveUp>(e => _hud.Toast(e.ReputationLost > 0
@@ -303,6 +313,18 @@ namespace Game.Bootstrap.Presentation
             _subscriptions.Add(bus.Subscribe<OperationProjectStarted>(e => _hud.Toast($"Projeto {Texts.Name(e.ProjectId)} começou ({Texts.Money(e.Cost, false)}). Já está no Backlog.", null)));
             _subscriptions.Add(bus.Subscribe<OperationProjectCompleted>(e => _hud.Toast(
                 $"{Texts.Name(e.ProjectId)}: concluído. O retorno aparece em Investir → {(Operations.Find(sim.Config, e.ProjectId)?.ChannelLeadsPerDay > 0 ? "Comercial" : "Operação")}.", "good")));
+            _subscriptions.Add(bus.Subscribe<InvestmentAccepted>(e => _hud.Toast($"{Texts.Name(e.RoundId)}: {Texts.Money(e.Amount, false)} em caixa por {Texts.Percent(e.Equity)} da empresa.", "good")));
+            _subscriptions.Add(bus.Subscribe<InvestorQuarterClosed>(e =>
+            {
+                int misses = _session.Simulation.Config.InvestorMissesToOust;
+                if (e.Met) _hud.Toast(e.Pressure == 0 ? "Meta do trimestre cumprida: o investidor está satisfeito." : $"Plano de cortes cumprido: a pressão baixou para {e.Pressure} de {misses}.", "good");
+                else if (e.Pressure < misses - 1) _hud.Toast($"Meta do trimestre descumprida: aviso do investidor ({e.Pressure} de {misses}).", "bad");
+                else if (e.Pressure < misses) _hud.Toast($"O investidor exige uma resposta ({e.Pressure} de {misses}). Veja em Metas.", "bad");
+            }));
+            _subscriptions.Add(bus.Subscribe<InvestorResponseChosen>(e => _hud.Toast(e.Austerity ? "Plano de cortes: sem contratar nem anunciar até o fim do trimestre." : "Você manteve a meta cheia.", null)));
+            _subscriptions.Add(bus.Subscribe<InvestorBoughtOut>(e => _hud.Toast($"Participação recomprada por {Texts.Money(e.Price, false)}: a empresa é toda sua.", "good")));
+            _subscriptions.Add(bus.Subscribe<CompanyGoalCompleted>(e => _hud.Toast($"Meta cumprida: {Texts.Name(e.GoalId)}. Reputação +{e.Reputation}.", "good")));
+            _subscriptions.Add(bus.Subscribe<CompanyStageCompleted>(e => _hud.Toast($"Fase {Texts.Name(e.StageId)} completa! Reputação +{e.Reputation}.", "good")));
             _subscriptions.Add(bus.Subscribe<LoanTaken>(e => _hud.Toast($"Empréstimo de {Texts.Money(e.Amount, false)} liberado: {e.Installments}× de {Texts.Money(e.Installment, false)}.", "good")));
             _subscriptions.Add(bus.Subscribe<LoanPaidOff>(e => _hud.Toast(e.Early ? "Empréstimo quitado antecipadamente." : "Última parcela paga: empréstimo quitado.", "good")));
             _subscriptions.Add(bus.Subscribe<CandidatesRefreshed>(e => _hud.Toast($"{e.Count} novos currículos na aba Equipe.", null, "candidates")));
@@ -377,7 +399,15 @@ namespace Game.Bootstrap.Presentation
         {
             switch (code)
             {
-                case "game.over": return "A empresa faliu.";
+                case "game.over": return "O jogo acabou.";
+                case "investor.round_taken": return "Essa rodada já foi usada nesta partida.";
+                case "investor.under_pressure": return "Nenhum investidor novo entra com metas descumpridas.";
+                case "investor.clients_required": return "Ainda faltam clientes para essa rodada.";
+                case "investor.revenue_required": return "Ainda falta receita recorrente para essa rodada.";
+                case "investor.reputation_required": return "Ainda falta reputação para essa rodada.";
+                case "investor.austerity": return "O plano de cortes proíbe contratar e anunciar até o fim do trimestre.";
+                case "investor.no_demand": return "O investidor não espera resposta agora.";
+                case "investor.none": return "Não há participação para recomprar.";
                 case "candidate.not_found": return "Esse candidato não está mais disponível.";
                 case "office.full": return "Escritório lotado: mude para um espaço maior.";
                 case "cash.insufficient": return "Caixa insuficiente.";
@@ -399,6 +429,12 @@ namespace Game.Bootstrap.Presentation
                 case "plan.unknown": return "Plano desconhecido.";
                 case "plan.reputation_required": return "Reputação insuficiente para vender esse plano.";
                 case "plan.last_offered": return "Mantenha pelo menos um plano à venda.";
+                case "employee.role_no_tasks": return "Quem é de vendas não pega tarefas. Troque o papel antes.";
+                case "employee.founder_has_no_role": return "O fundador não tem papel: use o foco dele.";
+                case "role.invalid": return "Papel inválido.";
+                case "salary.at_market": return "O salário já está no valor de mercado.";
+                case "salary.not_adjustable": return "Só o salário de contratados CLT pode ser ajustado.";
+                case "benefit.unknown": return "Benefício desconhecido.";
                 case "employee.max_skill": return "Habilidade já está no máximo.";
                 case "training.cooldown": return "Essa pessoa foi treinada há pouco tempo.";
                 case "infra.max_level": return "A infraestrutura já está no nível máximo.";

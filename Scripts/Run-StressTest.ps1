@@ -53,8 +53,11 @@ try {
     )
 
     Write-Host "==> Stress test: $Agents agentes, aquecimento $WarmupSeconds s, medição $DurationSeconds s ($Width x $Height)" -ForegroundColor Cyan
+    . (Join-Path $PSScriptRoot 'SecondaryScreen.ps1')
+    if (Get-SecondaryScreen) { $playerArgs = @('-monitor', '2') + $playerArgs }
     $proc = Start-Process -FilePath $ExePath -ArgumentList $playerArgs -PassThru
     $null = $proc.Handle  # sem isso, ExitCode volta vazio no PowerShell 5.1
+    Move-ToSecondaryScreen $proc
     $timeoutMs = ($WarmupSeconds + $DurationSeconds + 120) * 1000
     if (-not $proc.WaitForExit($timeoutMs)) {
         try { $proc.Kill() } catch { }

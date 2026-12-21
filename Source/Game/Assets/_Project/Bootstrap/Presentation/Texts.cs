@@ -59,6 +59,35 @@ namespace Game.Bootstrap.Presentation
             ["canal.erp"] = "Integração com ERPs",
             ["canal.produto"] = "Linhas de produto",
             ["canal.fundador"] = "Fundador em vendas",
+            ["canal.vendas"] = "Equipe de vendas",
+            ["rodada.anjo"] = "Investidor anjo",
+            ["rodada.seed"] = "Rodada seed",
+            ["fase.garagem"] = "Garagem",
+            ["fase.sala"] = "Sala comercial",
+            ["fase.escritorio"] = "Escritório",
+            ["fase.andar"] = "Andar corporativo",
+            ["fase.predio"] = "Prédio próprio",
+            ["meta.lancar"] = "Lançar o emissor de NF-e",
+            ["meta.clientes_10"] = "Chegar a 10 clientes",
+            ["meta.nt_1"] = "Entregar 1 nota técnica no prazo",
+            ["meta.clientes_50"] = "Chegar a 50 clientes",
+            ["meta.satisfacao_70"] = "Satisfação média de 70",
+            ["meta.linhas_1"] = "Lançar 1 linha de produto",
+            ["meta.projetos_1"] = "Concluir 1 projeto de operação",
+            ["meta.clientes_250"] = "Chegar a 250 clientes",
+            ["meta.receita_100k"] = "Receita de R$ 100 mil por mês",
+            ["meta.moral_70"] = "Moral média da equipe de 70",
+            ["meta.linhas_4"] = "Lançar 4 linhas de produto",
+            ["meta.clientes_1000"] = "Chegar a 1.000 clientes",
+            ["meta.receita_400k"] = "Receita de R$ 400 mil por mês",
+            ["meta.linhas_6"] = "Lançar 6 linhas de produto",
+            ["meta.nt_10"] = "Entregar 10 notas técnicas no prazo",
+            ["meta.clientes_3000"] = "Chegar a 3.000 clientes",
+            ["meta.receita_1m"] = "Receita de R$ 1 milhão por mês",
+            ["meta.satisfacao_85"] = "Satisfação média de 85",
+            ["benef.home_office"] = "Home office",
+            ["benef.vale_refeicao"] = "Vale-refeição",
+            ["benef.plano_saude"] = "Plano de saúde",
             ["feira.varejo"] = "Feira do Varejo",
             ["feira.logistica"] = "Feira de Logística",
             ["feira.industria"] = "Feira da Indústria",
@@ -101,6 +130,28 @@ namespace Game.Bootstrap.Presentation
                 case TaskKind.Regulatory: return "Fiscal";
                 case TaskKind.Support: return "Suporte";
                 default: return "Feature";
+            }
+        }
+
+        public static string Role(EmployeeRole role)
+        {
+            switch (role)
+            {
+                case EmployeeRole.Support: return "Suporte";
+                case EmployeeRole.Sales: return "Vendas";
+                case EmployeeRole.DevOps: return "DevOps";
+                default: return "Dev";
+            }
+        }
+
+        public static string RoleHelp(EmployeeRole role)
+        {
+            switch (role)
+            {
+                case EmployeeRole.Support: return "atende chamados bem mais rápido e, sem chamados, ajuda em bugs; não pega features nem Notas Técnicas sozinho";
+                case EmployeeRole.Sales: return "não pega tarefas: traz clientes, com retorno em Investir → Comercial";
+                case EmployeeRole.DevOps: return "resolve incidentes e projetos internos mais rápido e faz a infraestrutura aguentar mais clientes";
+                default: return "pega qualquer tarefa, pela prioridade do Backlog";
             }
         }
 

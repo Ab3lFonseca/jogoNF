@@ -41,6 +41,14 @@ namespace Game.Core.Tests
         public int Loans { get; private set; }
         public int Outsourced { get; private set; }
         public int InternsHired { get; private set; }
+        public int Raises { get; private set; }
+        public int Resignations { get; set; }
+
+        /// <summary>Carteira a partir da qual o gestor monta equipe de vendas, e o tamanho máximo dela.</summary>
+        private const int MinClientsForSales = 60;
+        private const int MaxSellers = 2;
+        /// <summary>Defasagem salarial que o gestor corrige.</summary>
+        private const double RaiseGap = -0.08;
 
         /// <summary>Carga acima da qual o gestor fecha as vendas do mês e abaixo da qual reabre.</summary>
         private const double CapLoad = 1.0;
@@ -51,8 +59,32 @@ namespace Game.Core.Tests
         /// <summary>Dias antes da vigência em que uma NT atrasada vai para freelancer.</summary>
         private const int NoteRescueDays = 12;
 
-        public HarnessManager(bool invests = true, bool usesLevers = true)
+        /// <summary>Corrige salários e oferece benefícios; falso mede o custo de ignorar a moral.</summary>
+        public bool KeepsPeople { get; }
+
+        /// <summary>Aceita as rodadas de investimento assim que abrem e recompra quando o caixa sobra.</summary>
+        public bool TakesInvestor { get; }
+        public int InvestorResponses { get; private set; }
+
+        private void ManageInvestor(Simulation sim)
         {
+            var s = sim.State;
+            var config = sim.Config;
+            foreach (var round in config.InvestorRounds) sim.Execute(new AcceptInvestmentCommand(round.Id));
+            if (Investors.AwaitsResponse(s))
+            {
+                bool cut = Investors.ProjectedMonthlyResultCents(config, s) >= 0;
+                if (sim.Execute(new RespondToInvestorCommand(cut)).Success) InvestorResponses++;
+            }
+            long price = Investors.BuybackCents(config, s);
+            if (price > 0 && s.CashCents - price > FinanceSystem.ProjectedMonthlyCosts(config, s).Cents * RunwayMonthsAfterInvestment)
+                sim.Execute(new BuyOutInvestorCommand());
+        }
+
+        public HarnessManager(bool invests = true, bool usesLevers = true, bool keepsPeople = true, bool takesInvestor = false)
+        {
+            TakesInvestor = takesInvestor;
+            KeepsPeople = keepsPeople;
             Invests = invests;
             UsesLevers = usesLevers;
         }
@@ -103,6 +135,7 @@ namespace Game.Core.Tests
         {
             var s = sim.State;
             var config = sim.Config;
+            if (TakesInvestor) ManageInvestor(sim);
             long monthly = FinanceSystem.ProjectedMonthlyCosts(config, s).Cents;
 
             // Compara com o prejuízo, não com o custo bruto: empresa perto do equilíbrio não precisa demitir.
@@ -119,6 +152,7 @@ namespace Game.Core.Tests
 
             if (UsesLevers) UseEarlyLevers(sim);
             TryHire(sim, monthly);
+            if (KeepsPeople) KeepPeople(sim);
 
             if (!Invests) return;
             monthly = FinanceSystem.ProjectedMonthlyCosts(config, s).Cents;
@@ -218,9 +252,45 @@ namespace Game.Core.Tests
             var config = sim.Config;
             int next = s.InfraLevel + 1;
             if (next >= config.InfraLevels.Count) return;
-            if (s.Clients.Count < InfrastructureSystem.Level(config, s).ClientCapacity * InfraHeadroom) return;
+            if (s.Clients.Count < InfrastructureSystem.ClientCapacity(config, s) * InfraHeadroom) return;
             if (s.CashCents < config.InfraLevels[next].UpgradeCostCents + monthly * MinRunwayMonths) return;
             if (sim.Execute(new UpgradeInfraCommand()).Success) InfraUpgrades++;
+        }
+
+        /// <summary>
+        /// Retenção: corrige salários defasados com 2 meses de reserva e liga um benefício por vez quando o lucro
+        /// mensal paga três vezes o custo dele.
+        /// </summary>
+        private void KeepPeople(Simulation sim)
+        {
+            var s = sim.State;
+            var config = sim.Config;
+            long Monthly() => FinanceSystem.ProjectedMonthlyCosts(config, s).Cents;
+            foreach (var e in s.Employees.Where(e => People.SalaryGap(config, e) < RaiseGap).ToList())
+            {
+                if (s.CashCents < Monthly() * 2) return;
+                if (sim.Execute(new AdjustSalaryCommand(e.Id)).Success) Raises++;
+            }
+            long profit = (long)(s.Clients.Sum(c => c.MonthlyFeeCents) * (1 - config.RevenueTaxRate)) - Monthly();
+            var next = config.Benefits.Where(b => !s.Benefits.Contains(b.Id)).OrderByDescending(b => b.MoraleBonus / b.MonthlyCostPerPersonCents).FirstOrDefault();
+            if (next != null && People.HiredCount(s) > 0 && s.CashCents > Monthly() * 2 && profit > 3 * next.MonthlyCostPerPersonCents * People.HiredCount(s))
+                sim.Execute(new SetBenefitCommand(next.Id, true));
+        }
+
+        /// <summary>
+        /// Pontos semanais úteis que o candidato acrescenta, já integrado. Suporte só vale até cobrir os chamados;
+        /// vendas entra por outra regra.
+        /// </summary>
+        private static double UsefulPoints(Simulation sim, CandidateState c)
+        {
+            var s = sim.State;
+            var config = sim.Config;
+            if (c.Role == EmployeeRole.Sales) return 0;
+            var hire = new EmployeeState { Skill = c.Skill, IsIntern = c.IsIntern, Role = c.Role, HiredAtMinutes = long.MinValue / 4, RoleSinceMinutes = long.MinValue / 4 };
+            double points = Workload.WeeklyPoints(config, s, hire, sim.Now);
+            if (c.Role != EmployeeRole.Support) return points;
+            double covered = Workload.CapacitySplit(config, s, sim.Now).support;
+            return System.Math.Min(points, System.Math.Max(0, Workload.WeeklyTicketDemand(config, s, s.Clients.Count) - covered));
         }
 
         private void TryHire(Simulation sim, long monthly)
@@ -230,12 +300,20 @@ namespace Game.Core.Tests
             double backlog = s.Tasks.Where(t => t.Status != TaskStatus.Done && t.OutsourcedUntilMinutes == 0).Sum(t => t.EffortPoints - t.Progress);
             double weeklyCapacity = Workload.WeeklyCapacity(config, s, sim.Now);
             bool overloaded = UsesLevers && Workload.Load(config, s, sim.Now) > HireLoad;
-            if (backlog <= weeklyCapacity * 1.5 && !overloaded) return;
+            bool sell = false;
+            if (backlog <= weeklyCapacity * 1.5 && !overloaded)
+            {
+                sell = UsesLevers && s.Clients.Count >= MinClientsForSales && Workload.Load(config, s, sim.Now) < UncapLoad
+                    && s.Employees.Count(e => e.Role == EmployeeRole.Sales) < MaxSellers
+                    && s.CashCents >= monthly * RunwayMonthsAfterInvestment;
+                if (!sell) return;
+            }
 
-            // Melhor custo-benefício: pontos efetivos (estágio rende metade) por real de custo mensal.
+            // Melhor custo-benefício: pontos úteis (estágio rende metade) por real de custo mensal.
             var best = s.Candidates
                 .Where(c => UsesLevers || !c.IsIntern)
-                .OrderByDescending(c => c.Skill * (c.IsIntern ? config.InternWorkFactor : 1.0) / CandidateMonthlyCost(config, c))
+                .Where(c => sell ? c.Role == EmployeeRole.Sales : UsefulPoints(sim, c) > 0)
+                .OrderByDescending(c => (sell ? c.Skill : UsefulPoints(sim, c)) / CandidateMonthlyCost(config, c))
                 .FirstOrDefault();
             if (best == null) return;
             long costAfter = monthly + CandidateMonthlyCost(config, best);
@@ -250,7 +328,7 @@ namespace Game.Core.Tests
                 if (next >= config.OfficeTiers.Count) return;
                 var tier = config.OfficeTiers[next];
                 long rentDelta = tier.MonthlyRentCents - config.OfficeTiers[s.OfficeTier].MonthlyRentCents;
-                if (s.CashCents < tier.UpgradeCostCents + (costAfter + rentDelta) * RunwayMonthsToGrow) return;
+                if (s.CashCents < tier.UpgradeCostCents + (costAfter + rentDelta) * (netRevenue >= costAfter + rentDelta ? runway : RunwayMonthsToGrow)) return;
                 if (sim.Execute(new UpgradeOfficeCommand()).Success) Upgrades++;
                 else return;
             }

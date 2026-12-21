@@ -64,12 +64,15 @@ namespace Game.Core.Systems
             for (int i = 0; i < config.CandidatePoolSize; i++)
             {
                 int skill = rng.NextInt(config.CandidateMinSkill, config.CandidateMaxSkill + 1);
+                // Sempre há um desenvolvedor na leva: sem ele, o começo de jogo poderia travar.
+                var role = i == 0 ? EmployeeRole.Developer : PickRole(config, rng);
                 state.Candidates.Add(new CandidateState
                 {
                     Id = state.AllocateId(),
                     Name = PersonNameGenerator.Generate(rng),
                     Skill = skill,
-                    MonthlySalaryCents = AskingSalary(config, rng, skill),
+                    Role = role,
+                    MonthlySalaryCents = AskingSalary(config, rng, skill, role),
                     ExpiresAtMinutes = now.TotalMinutes + (long)config.CandidateLifetimeDays * GameTime.MinutesPerDay,
                 });
             }
@@ -85,19 +88,31 @@ namespace Game.Core.Systems
                     MonthlySalaryCents = stipend,
                     ExpiresAtMinutes = now.TotalMinutes + (long)config.CandidateLifetimeDays * GameTime.MinutesPerDay,
                     IsIntern = true,
+                    Role = rng.Chance(0.5) ? EmployeeRole.Developer : EmployeeRole.Support,
                 });
             }
             bus?.Publish(new CandidatesRefreshed(now, state.Candidates.Count));
         }
 
-        /// <summary>Salário de mercado pela habilidade, com variação, arredondado para R$ 50.</summary>
-        public static long AskingSalary(SimulationConfig config, DeterministicRandom rng, int skill)
+        private static EmployeeRole PickRole(SimulationConfig config, DeterministicRandom rng)
         {
-            double market = config.SalaryBaseCents + config.SalaryPerSkillPointCents * (double)skill;
+            double total = 0;
+            foreach (var r in config.Roles) total += r.CandidateWeight;
+            double roll = rng.NextDouble() * total;
+            foreach (var r in config.Roles)
+            {
+                roll -= r.CandidateWeight;
+                if (roll < 0) return r.Role;
+            }
+            return EmployeeRole.Developer; // arredondamento
+        }
+
+        /// <summary>Salário pedido: o de mercado para a habilidade e o papel, com variação.</summary>
+        public static long AskingSalary(SimulationConfig config, DeterministicRandom rng, int skill, EmployeeRole role)
+        {
             double jitter = 1.0 + (rng.NextDouble() * 2.0 - 1.0) * config.SalaryJitter;
-            const long step = 50_00;
-            long cents = (long)Math.Round(market * jitter / step, MidpointRounding.AwayFromZero) * step;
-            return Math.Max(step, cents);
+            double market = (config.SalaryBaseCents + config.SalaryPerSkillPointCents * (double)skill) * People.Role(config, role).SalaryFactor;
+            return People.RoundSalary(market * jitter);
         }
     }
 

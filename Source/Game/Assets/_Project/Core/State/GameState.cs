@@ -74,7 +74,42 @@ namespace Game.Core.State
         /// <summary>Resultado por canal; um canal só entra quando tem algum número (esquema v7).</summary>
         public List<ChannelStatsState> ChannelStats = new List<ChannelStatsState>();
 
+        /// <summary>Benefícios ligados para todos os contratados (esquema v8).</summary>
+        public List<string> Benefits = new List<string>();
+        /// <summary>Benefícios já usados e ainda não pagos; saem do caixa no fechamento (esquema v8).</summary>
+        public long BenefitsAccruedCents;
+
+        /// <summary>Investidor, metas trimestrais e pressão (esquema v9). Participação 0 = sem investidor.</summary>
+        public InvestorState Investor = new InvestorState();
+        /// <summary>O investidor tirou o fundador do comando: fim de jogo (esquema v9).</summary>
+        public bool IsFounderOusted;
+        /// <summary>Metas por fase já cumpridas, na ordem (esquema v9).</summary>
+        public List<string> CompletedGoals = new List<string>();
+
         public int AllocateId() => NextId++;
+    }
+
+    [Serializable]
+    public sealed class InvestorState
+    {
+        /// <summary>Rodadas aceitas na partida; continuam aqui depois da recompra, porque não se repetem.</summary>
+        public List<string> RoundsTaken = new List<string>();
+        /// <summary>Participação do investidor, 0 a 1.</summary>
+        public double Equity;
+        public long InvestedCents;
+        /// <summary>Lucro já distribuído ao investidor.</summary>
+        public long DistributedCents;
+        /// <summary>Trimestres seguidos com a meta descumprida.</summary>
+        public int Pressure;
+        /// <summary>Plano de cortes neste trimestre: sem contratar nem anunciar; a meta vira não ter prejuízo.</summary>
+        public bool Austerity;
+        /// <summary>Prazo para escolher a resposta à exigência; 0 = nada pendente.</summary>
+        public long ResponseUntilMinutes;
+        public long BaselineRevenueCents;
+        public long GoalRevenueCents;
+        public long GoalEndsAtMinutes;
+        public int GoalsMet;
+        public int GoalsMissed;
     }
 
     /// <summary>
@@ -200,7 +235,15 @@ namespace Game.Core.State
         public bool IsIntern;
         /// <summary>Fim do contrato de estágio; 0 = sem prazo (esquema v5).</summary>
         public long ContractEndsAtMinutes;
+        /// <summary>Papel na equipe (esquema v8). Ignorado no fundador, que segue o foco.</summary>
+        public EmployeeRole Role;
+        /// <summary>Última troca de papel: a integração recomeça a partir dela (esquema v8).</summary>
+        public long RoleSinceMinutes;
+        /// <summary>Moral, 0 a 100 (esquema v8). Ignorada no fundador.</summary>
+        public double Morale = DefaultMorale;
 
+        /// <summary>Moral de quem já estava na equipe antes da v8.</summary>
+        public const double DefaultMorale = 60;
         public const long NeverTrained = -1;
     }
 
@@ -215,6 +258,20 @@ namespace Game.Core.State
         public long ExpiresAtMinutes;
         /// <summary>Candidato a estágio (esquema v5).</summary>
         public bool IsIntern;
+        /// <summary>Papel para o qual a pessoa se candidata (esquema v8).</summary>
+        public EmployeeRole Role;
+    }
+
+    public enum EmployeeRole
+    {
+        /// <summary>Pega qualquer tarefa, pela prioridade do backlog.</summary>
+        Developer = 0,
+        /// <summary>Atende chamados bem mais rápido; sem chamados, ajuda em bugs.</summary>
+        Support = 1,
+        /// <summary>Não pega tarefas; traz clientes por um canal próprio.</summary>
+        Sales = 2,
+        /// <summary>Rápido em incidentes e projetos internos; faz a infraestrutura aguentar mais clientes.</summary>
+        DevOps = 3,
     }
 
     public enum TaskKind

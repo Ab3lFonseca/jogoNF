@@ -8,7 +8,8 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Expediente, energia e progresso das tarefas. Quem está sem tarefa pega a aberta de maior
-    /// prioridade (empate: a mais antiga). Contratados recentes rendem menos durante a integração.
+    /// prioridade entre as que o papel dela aceita (empate: a mais antiga). Contratados recentes rendem menos
+    /// durante a integração, e a moral ajusta o rendimento.
     /// </summary>
     public sealed class WorkSystem : ISimulationSystem
     {
@@ -41,11 +42,11 @@ namespace Game.Core.Systems
 
         private void Work(EmployeeState employee, GameTime now)
         {
-            bool founderSelling = employee.IsFounder && _state.FounderFocus == FounderFocus.Sales;
-            if (founderSelling)
+            double drain = _config.EnergyDrainPerWorkMinute * People.EnergyDrainFactor(_config, _state, employee);
+            if (People.IsSelling(_state, employee))
             {
                 // Vendendo: não pega tarefa, mas o dia cansa igual.
-                employee.Energy = Math.Max(0.0, employee.Energy - _config.EnergyDrainPerWorkMinute);
+                employee.Energy = Math.Max(0.0, employee.Energy - drain);
                 return;
             }
 
@@ -53,8 +54,8 @@ namespace Game.Core.Systems
             if (task == null) return; // ocioso: nada no backlog
 
             double energyFactor = _config.MinEnergyProductivity + (1.0 - _config.MinEnergyProductivity) * (employee.Energy / 100.0);
-            double points = _config.PointsPerMinuteAtFullSkill * (employee.Skill / 100.0) * energyFactor
-                * OnboardingFactor(_config, employee, now) * ShiftFactor(_config, employee);
+            double points = _config.PointsPerMinuteAtFullSkill * energyFactor
+                * People.Effectiveness(_config, employee, now) * People.TaskRate(_config, employee, task);
             if (employee.IsFounder && _state.FounderFocus == FounderFocus.Support && task.Kind == TaskKind.Support)
                 points *= _config.FounderSupportMultiplier;
             if (Operations.BenefitsFromDeliverySpeed(task.Kind) && _state.CompletedProjects.Count > 0)
@@ -67,7 +68,7 @@ namespace Game.Core.Systems
                 }
             }
             task.Progress += points;
-            employee.Energy = Math.Max(0.0, employee.Energy - _config.EnergyDrainPerWorkMinute);
+            employee.Energy = Math.Max(0.0, employee.Energy - drain);
 
             if (task.Progress >= task.EffortPoints) Complete(task, employee, now);
         }
@@ -87,11 +88,13 @@ namespace Game.Core.Systems
             }
         }
 
-        /// <summary>Fração da produtividade plena durante a integração. O fundador não passa por integração.</summary>
+        /// <summary>
+        /// Fração da produtividade plena durante a integração, que recomeça numa troca de papel. O fundador não passa por ela.
+        /// </summary>
         public static double OnboardingFactor(SimulationConfig config, EmployeeState employee, GameTime now)
         {
             if (employee.IsFounder || config.OnboardingDays == 0) return 1.0;
-            double days = (now.TotalMinutes - employee.HiredAtMinutes) / (double)GameTime.MinutesPerDay;
+            double days = (now.TotalMinutes - Math.Max(employee.HiredAtMinutes, employee.RoleSinceMinutes)) / (double)GameTime.MinutesPerDay;
             if (days >= config.OnboardingDays) return 1.0;
             if (days <= 0) return config.OnboardingStartProductivity;
             return config.OnboardingStartProductivity + (1.0 - config.OnboardingStartProductivity) * days / config.OnboardingDays;
@@ -106,15 +109,19 @@ namespace Game.Core.Systems
                 employee.CurrentTaskId = 0;
             }
 
-            // Maior prioridade primeiro; empate pela ordem do backlog (mais antiga primeiro).
-            // No foco Suporte, o fundador pega chamados antes de qualquer outra coisa.
-            bool supportFirst = employee.IsFounder && _state.FounderFocus == FounderFocus.Support;
+            // Primeiro a preferência do papel (ou do foco do fundador), depois a maior prioridade;
+            // empate pela ordem do backlog (mais antiga primeiro).
             TaskState best = null;
+            int bestPreference = -1;
             foreach (var task in _state.Tasks)
             {
                 if (task.Status == TaskStatus.Done || task.OutsourcedUntilMinutes != 0) continue;
                 if (task.AssigneeId != 0 && task.AssigneeId != employee.Id) continue;
-                if (best == null || Ranks(task, best, supportFirst)) best = task;
+                int preference = People.TaskPreference(_config, _state, employee, task);
+                if (preference < 0 || preference < bestPreference) continue;
+                if (preference == bestPreference && task.Priority <= best.Priority) continue;
+                best = task;
+                bestPreference = preference;
             }
             if (best == null) return null;
 
@@ -122,16 +129,6 @@ namespace Game.Core.Systems
             best.Status = TaskStatus.InProgress;
             employee.CurrentTaskId = best.Id;
             return best;
-        }
-
-        private static bool Ranks(TaskState candidate, TaskState best, bool supportFirst)
-        {
-            if (supportFirst)
-            {
-                bool c = candidate.Kind == TaskKind.Support, b = best.Kind == TaskKind.Support;
-                if (c != b) return c;
-            }
-            return candidate.Priority > best.Priority;
         }
 
         /// <summary>Conclui a tarefa. <paramref name="employee"/> é null quando quem entregou foi um freelancer.</summary>

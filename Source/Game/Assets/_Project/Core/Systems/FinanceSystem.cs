@@ -8,7 +8,8 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Fechamento mensal no primeiro minuto de cada mês: recebe as mensalidades e paga imposto sobre a
-    /// receita, aluguel do escritório, infraestrutura, ferramentas dos projetos de operação, anúncios e parceria, parcela de empréstimo, salários, encargos dos contratados e custo por funcionário.
+    /// receita, aluguel do escritório, infraestrutura, ferramentas dos projetos de operação, anúncios e parceria, benefícios, parcela de empréstimo, salários, encargos dos contratados e custo por funcionário.
+    /// Do lucro que sobrar, o investidor leva a parte dele.
     /// Três meses seguidos com caixa negativo levam à falência. Pro rata fica para depois.
     /// </summary>
     public sealed class FinanceSystem : ISimulationSystem
@@ -60,7 +61,8 @@ namespace Game.Core.Systems
             var total = new Money(config.OfficeTiers[ClampTier(config, state.OfficeTier)].MonthlyRentCents
                 + InfrastructureSystem.Level(config, state).MonthlyCostCents
                 + Operations.Effects(config, state).MonthlyCostCents
-                + Commercial.MonthlyMarketingCents(config, state));
+                + Commercial.MonthlyMarketingCents(config, state)
+                + People.MonthlyBenefitsCents(config, state));
             foreach (var e in state.Employees) total += MonthlyCost(config, e);
             if (state.LoanInstallmentsLeft > 0) total += new Money(NextInstallmentCents(config, state));
             return total;
@@ -114,15 +116,31 @@ namespace Game.Core.Systems
             var expenses = taxes + new Money(_config.OfficeTiers[ClampTier(_state.OfficeTier)].MonthlyRentCents)
                 + new Money(InfrastructureSystem.Level(_config, _state).MonthlyCostCents)
                 + new Money(Operations.Effects(_config, _state).MonthlyCostCents)
-                + new Money(_state.MarketingAccruedCents);
+                + new Money(_state.MarketingAccruedCents)
+                + new Money(_state.BenefitsAccruedCents);
             _state.MarketingAccruedCents = 0;
+            _state.BenefitsAccruedCents = 0;
             foreach (var project in _config.OperationProjects)
                 if (project.ChannelLeadsPerDay > 0 && Operations.IsDone(_state, project.Id))
                     Commercial.RecordSpend(_state, project.ChannelId, project.MonthlyCostCents);
-            foreach (var employee in _state.Employees) expenses += MonthlyCost(_config, employee);
+            foreach (var employee in _state.Employees)
+            {
+                var cost = MonthlyCost(_config, employee);
+                expenses += cost;
+                // A folha de vendas é o custo do canal da equipe de vendas.
+                if (!employee.IsFounder && employee.Role == EmployeeRole.Sales) Commercial.RecordSpend(_state, Commercial.SalesTeam, cost.Cents);
+            }
             expenses += new Money(PayInstallment(context.Now));
 
             var cash = new Money(_state.CashCents) + revenue - expenses;
+            // Lucro distribuído ao investidor, conforme a participação.
+            long distribution = Investors.DistributionCents(_state, (revenue - expenses).Cents, cash.Cents);
+            if (distribution > 0)
+            {
+                _state.Investor.DistributedCents += distribution;
+                expenses += new Money(distribution);
+                cash -= new Money(distribution);
+            }
             _state.CashCents = cash.Cents;
             _state.ConsecutiveNegativeMonths = cash.IsNegative ? _state.ConsecutiveNegativeMonths + 1 : 0;
 

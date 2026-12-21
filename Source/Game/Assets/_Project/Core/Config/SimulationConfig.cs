@@ -54,7 +54,7 @@ namespace Game.Core.Config
         };
 
         // Recrutamento
-        public int CandidatePoolSize = 3;
+        public int CandidatePoolSize = 4;
         public int CandidateLifetimeDays = 7;
         public int CandidateMinSkill = 20;
         public int CandidateMaxSkill = 85;
@@ -69,6 +69,59 @@ namespace Game.Core.Config
         public double OnboardingStartProductivity = 0.4;
         /// <summary>Rescisão paga na demissão, em salários (simplificação de aviso prévio + multa do FGTS).</summary>
         public double SeveranceSalaries = 1.5;
+
+        // Papéis (esquema v8). Rendimento por tipo de tarefa em relação ao desenvolvedor, fator do salário de
+        // mercado e peso no sorteio de candidatos. O primeiro candidato de cada leva é sempre desenvolvedor.
+        public List<RoleDefinition> Roles = new List<RoleDefinition>
+        {
+            new RoleDefinition(EmployeeRole.Developer, development: 1.0, support: 1.0, operations: 1.0, salary: 1.0, candidateWeight: 0.45),
+            new RoleDefinition(EmployeeRole.Support, 0.5, 1.6, 0.5, 0.75, 0.30),
+            new RoleDefinition(EmployeeRole.Sales, 0.0, 0.0, 0.0, 0.90, 0.15),
+            new RoleDefinition(EmployeeRole.DevOps, 0.8, 0.8, 1.6, 1.15, 0.10),
+        };
+        /// <summary>Interessados por dia de um vendedor com habilidade 100; a equipe satura em <see cref="SalesMaxLeadsPerDay"/>.</summary>
+        public double SalesLeadsPerDayAtFullSkill = 0.5;
+        public double SalesMaxLeadsPerDay = 1.0;
+        /// <summary>Capacidade a mais da infraestrutura por DevOps com habilidade 100 (fração), e o teto da soma.</summary>
+        public double DevOpsInfraCapacityBonus = 0.4;
+        public double DevOpsMaxInfraCapacityBonus = 0.5;
+
+        // Moral e benefícios (esquema v8). A moral anda até MoraleChangePerDay por dia na direção do alvo.
+        /// <summary>Alvo com salário de mercado, sem benefícios nem sobrecarga; nela o rendimento é neutro.</summary>
+        public double MoraleBase = 60.0;
+        public double MoraleAtHiring = 70.0;
+        public double MoraleChangePerDay = 1.0;
+        /// <summary>Pontos por 100% de diferença entre o salário e o mercado, com limites para cada lado.</summary>
+        public double MoralePerSalaryGap = 120.0;
+        public double MoraleMaxSalaryPenalty = 30.0;
+        public double MoraleMaxSalaryBonus = 10.0;
+        /// <summary>Pontos perdidos por 100% de carga acima de 100%, com limite.</summary>
+        public double MoralePerOverload = 50.0;
+        public double MoraleMaxOverloadPenalty = 25.0;
+        public double MoraleMinProductivity = 0.80;
+        public double MoraleMaxProductivity = 1.10;
+        /// <summary>Abaixo disto a pessoa pode pedir demissão; a chance cresce até <see cref="ResignMaxMonthlyChance"/> em moral 0.</summary>
+        public double MoraleRiskThreshold = 40.0;
+        public double ResignMaxMonthlyChance = 0.8;
+        /// <summary>Cada pedido de demissão custa reputação e abala a moral de quem ficou.</summary>
+        public int ReputationLossPerResignation = 2;
+        public double ResignationMoraleShock = 4.0;
+        /// <summary>
+        /// Clima: na virada do mês, a moral média dos contratados muda a reputação. É o que faz cuidar da equipe
+        /// se pagar; só pelo rendimento, ignorar salários e benefícios sairia mais barato.
+        /// </summary>
+        public int ClimateMinTeam = 3;
+        public double ClimateGoodMorale = 75.0;
+        public double ClimateBadMorale = 60.0;
+        public int ClimateReputationPerMonth = 2;
+        /// <summary>Moral que cada contratado perde na hora quando um benefício é cortado.</summary>
+        public double BenefitCutMoralePenalty = 12.0;
+        public List<BenefitDefinition> Benefits = new List<BenefitDefinition>
+        {
+            new BenefitDefinition("benef.home_office", Money.FromReais(120).Cents, moraleBonus: 5) { EnergyDrainFactor = 0.9 },
+            new BenefitDefinition("benef.vale_refeicao", Money.FromReais(450).Cents, 9),
+            new BenefitDefinition("benef.plano_saude", Money.FromReais(350).Cents, 10),
+        };
 
         // Suporte
         public double TicketDailyChancePerClient = 0.02;
@@ -168,6 +221,7 @@ namespace Game.Core.Config
             new ChannelDefinition(Systems.Commercial.Fairs),
             new ChannelDefinition(Systems.Commercial.Erp, ("seg.varejo", 2), ("seg.industria", 4), ("seg.transporte", 2)),
             new ChannelDefinition(Systems.Commercial.Product),
+            new ChannelDefinition(Systems.Commercial.SalesTeam, ("seg.varejo", 1), ("seg.servicos", 2), ("seg.industria", 4), ("seg.transporte", 2), ("seg.contabil", 2)),
             new ChannelDefinition(Systems.Commercial.FounderSales, ("seg.varejo", 2), ("seg.servicos", 2), ("seg.industria", 3), ("seg.transporte", 1), ("seg.contabil", 2)),
         };
 
@@ -285,6 +339,65 @@ namespace Game.Core.Config
         public long LoanMinAmountCents = Money.FromReais(5_000).Cents;
         public double LoanMonthlyInterestRate = 0.025;
         public int LoanInstallments = 12;
+
+        // Investidor (esquema v9): opcional; dinheiro em troca de participação, distribuição de lucro e metas trimestrais.
+        public List<InvestorRoundDefinition> InvestorRounds = new List<InvestorRoundDefinition>
+        {
+            new InvestorRoundDefinition
+            {
+                Id = "rodada.anjo", Equity = 0.15, RevenueMultiple = 12,
+                MinAmountCents = Money.FromReais(50_000).Cents, MaxAmountCents = Money.FromReais(150_000).Cents,
+                RequiredClients = 8, QuarterlyGrowth = 0.40,
+            },
+            new InvestorRoundDefinition
+            {
+                Id = "rodada.seed", Equity = 0.20, RevenueMultiple = 10,
+                MinAmountCents = Money.FromReais(300_000).Cents, MaxAmountCents = Money.FromReais(1_500_000).Cents,
+                RequiredClients = 100, RequiredRevenueCents = Money.FromReais(40_000).Cents, RequiredReputation = 50, QuarterlyGrowth = 0.50,
+            },
+        };
+        /// <summary>Receita mensal em que o crescimento cobrado cai à metade: crescer 20% é fácil pequeno e difícil grande.</summary>
+        public long InvestorGrowthHalfRevenueCents = Money.FromReais(300_000).Cents;
+        public double InvestorMinQuarterlyGrowth = 0.03;
+        public double InvestorMinSatisfaction = 60.0;
+        public int InvestorMissesToOust = 3;
+        public int InvestorResponseDays = 30;
+        public int InvestorReputationPerGoal = 1;
+        /// <summary>O primeiro trimestre cobrado tem pelo menos este prazo.</summary>
+        public int InvestorMinFirstGoalDays = 80;
+        /// <summary>Valor da empresa na recompra, em meses de receita.</summary>
+        public double InvestorValuationMultiple = 12.0;
+        public double InvestorMinBuybackMultiple = 1.5;
+
+        // Metas por fase (esquema v9): uma fase por nível de escritório.
+        public int ReputationPerGoal = 1;
+        public int ReputationPerStage = 1;
+        public List<StageDefinition> Stages = new List<StageDefinition>
+        {
+            new StageDefinition("fase.garagem",
+                new GoalDefinition("meta.lancar", GoalMetric.ProductLaunched, 1),
+                new GoalDefinition("meta.clientes_10", GoalMetric.Clients, 10),
+                new GoalDefinition("meta.nt_1", GoalMetric.NotesDeliveredOnTime, 1)),
+            new StageDefinition("fase.sala",
+                new GoalDefinition("meta.clientes_50", GoalMetric.Clients, 50),
+                new GoalDefinition("meta.satisfacao_70", GoalMetric.AverageSatisfaction, 70),
+                new GoalDefinition("meta.linhas_1", GoalMetric.ProductLines, 1),
+                new GoalDefinition("meta.projetos_1", GoalMetric.OperationProjects, 1)),
+            new StageDefinition("fase.escritorio",
+                new GoalDefinition("meta.clientes_250", GoalMetric.Clients, 250),
+                new GoalDefinition("meta.receita_100k", GoalMetric.MonthlyRevenueCents, Money.FromReais(100_000).Cents),
+                new GoalDefinition("meta.moral_70", GoalMetric.AverageMorale, 70),
+                new GoalDefinition("meta.linhas_4", GoalMetric.ProductLines, 4)),
+            new StageDefinition("fase.andar",
+                new GoalDefinition("meta.clientes_1000", GoalMetric.Clients, 1_000),
+                new GoalDefinition("meta.receita_400k", GoalMetric.MonthlyRevenueCents, Money.FromReais(400_000).Cents),
+                new GoalDefinition("meta.linhas_6", GoalMetric.ProductLines, 6),
+                new GoalDefinition("meta.nt_10", GoalMetric.NotesDeliveredOnTime, 10)),
+            new StageDefinition("fase.predio",
+                new GoalDefinition("meta.clientes_3000", GoalMetric.Clients, 3_000),
+                new GoalDefinition("meta.receita_1m", GoalMetric.MonthlyRevenueCents, Money.FromReais(1_000_000).Cents),
+                new GoalDefinition("meta.satisfacao_85", GoalMetric.AverageSatisfaction, 85)),
+        };
 
         // Falência
         public int BankruptcyAfterNegativeMonths = 3;
@@ -441,6 +554,8 @@ namespace Game.Core.Config
             RequireProbability(AddOnDailyAdoptionChance, nameof(AddOnDailyAdoptionChance));
             if (AddOnFactorTargetSegment < 0 || AddOnFactorOtherSegment < 0) throw new InvalidOperationException("Fatores de módulo por segmento inválidos.");
             ValidateCommercial();
+            ValidatePeople();
+            ValidateInvestorsAndStages();
 
             if (TrainingCostCents < 0 || TrainingSkillGain < 1 || TrainingCooldownDays < 0)
                 throw new InvalidOperationException("Parâmetros de treinamento inválidos.");
@@ -567,6 +682,71 @@ namespace Game.Core.Config
             }
         }
 
+        private void ValidateInvestorsAndStages()
+        {
+            if (InvestorRounds == null || Stages == null) throw new InvalidOperationException("Rodadas ou fases ausentes.");
+            double equity = 0;
+            var ids = new HashSet<string>();
+            foreach (var r in InvestorRounds)
+            {
+                if (r == null || string.IsNullOrWhiteSpace(r.Id) || !ids.Add(r.Id) || r.Equity <= 0 || r.RevenueMultiple < 0 || r.MinAmountCents <= 0
+                    || r.MaxAmountCents < r.MinAmountCents || r.QuarterlyGrowth < 0)
+                    throw new InvalidOperationException("Rodada de investimento inválida ou duplicada.");
+                equity += r.Equity;
+            }
+            if (equity >= 1) throw new InvalidOperationException("As rodadas somam 100% ou mais da empresa.");
+            if (InvestorGrowthHalfRevenueCents <= 0 || InvestorMinQuarterlyGrowth < 0 || InvestorMinSatisfaction < 0 || InvestorMinSatisfaction > 100
+                || InvestorMissesToOust < 2 || InvestorResponseDays < 1 || InvestorReputationPerGoal < 0 || InvestorMinFirstGoalDays < 0
+                || InvestorValuationMultiple < 0 || InvestorMinBuybackMultiple < 1)
+                throw new InvalidOperationException("Parâmetros do investidor inválidos.");
+            if (ReputationPerGoal < 0 || ReputationPerStage < 0) throw new InvalidOperationException("Recompensa de meta inválida.");
+            foreach (var stage in Stages)
+            {
+                if (stage == null || string.IsNullOrWhiteSpace(stage.Id) || stage.Goals == null || stage.Goals.Count == 0)
+                    throw new InvalidOperationException("Fase sem Id ou sem metas.");
+                foreach (var g in stage.Goals)
+                    if (g == null || string.IsNullOrWhiteSpace(g.Id) || !ids.Add(g.Id) || g.Target <= 0 || !Enum.IsDefined(typeof(GoalMetric), g.Metric))
+                        throw new InvalidOperationException($"Meta inválida ou duplicada na fase {stage.Id}.");
+            }
+        }
+
+        private void ValidatePeople()
+        {
+            if (Roles == null) throw new InvalidOperationException("Roles ausente.");
+            double candidates = 0;
+            foreach (EmployeeRole role in Enum.GetValues(typeof(EmployeeRole)))
+            {
+                var found = Roles.FindAll(r => r != null && r.Role == role);
+                if (found.Count != 1) throw new InvalidOperationException($"O papel {role} precisa de exatamente uma definição.");
+                var d = found[0];
+                if (d.DevelopmentRate < 0 || d.SupportRate < 0 || d.OperationsRate < 0 || d.SalaryFactor <= 0 || d.CandidateWeight < 0)
+                    throw new InvalidOperationException($"Papel {role} inválido.");
+                candidates += d.CandidateWeight;
+            }
+            if (candidates <= 0) throw new InvalidOperationException("Os pesos de candidatos por papel somam zero.");
+            if (SalesLeadsPerDayAtFullSkill < 0 || SalesMaxLeadsPerDay <= 0) throw new InvalidOperationException("Parâmetros da equipe de vendas inválidos.");
+            if (DevOpsInfraCapacityBonus < 0 || DevOpsMaxInfraCapacityBonus < 0) throw new InvalidOperationException("Parâmetros de DevOps inválidos.");
+
+            if (MoraleBase <= 0 || MoraleBase >= 100) throw new InvalidOperationException("MoraleBase deve estar em (0, 100).");
+            if (MoraleAtHiring < 0 || MoraleAtHiring > 100 || MoraleRiskThreshold <= 0 || MoraleRiskThreshold > 100)
+                throw new InvalidOperationException("Limites de moral inválidos.");
+            if (MoraleChangePerDay <= 0 || MoralePerSalaryGap < 0 || MoraleMaxSalaryPenalty < 0 || MoraleMaxSalaryBonus < 0
+                || MoralePerOverload < 0 || MoraleMaxOverloadPenalty < 0 || BenefitCutMoralePenalty < 0)
+                throw new InvalidOperationException("Parâmetros de moral inválidos.");
+            if (MoraleMinProductivity <= 0 || MoraleMinProductivity > 1 || MoraleMaxProductivity < 1)
+                throw new InvalidOperationException("Rendimento por moral inválido.");
+            RequireProbability(ResignMaxMonthlyChance, nameof(ResignMaxMonthlyChance));
+            if (ReputationLossPerResignation < 0 || ResignationMoraleShock < 0 || ClimateMinTeam < 1
+                || ClimateReputationPerMonth < 0 || ClimateGoodMorale <= ClimateBadMorale)
+                throw new InvalidOperationException("Parâmetros de clima ou demissão inválidos.");
+            if (Benefits == null) throw new InvalidOperationException("Benefits ausente.");
+            var benefitIds = new HashSet<string>();
+            foreach (var b in Benefits)
+                if (b == null || string.IsNullOrWhiteSpace(b.Id) || !benefitIds.Add(b.Id) || b.MonthlyCostPerPersonCents < 0
+                    || b.MoraleBonus < 0 || b.EnergyDrainFactor <= 0 || b.EnergyDrainFactor > 1)
+                    throw new InvalidOperationException("Benefício inválido ou duplicado.");
+        }
+
         /// <summary>Lista vazia é válida: usa os pesos do mercado.</summary>
         private static void ValidateWeights(List<SegmentWeight> weights, HashSet<string> segmentIds, string owner)
         {
@@ -596,6 +776,53 @@ namespace Game.Core.Config
         private static void RequireProbability(double p, string what)
         {
             if (p < 0 || p > 1) throw new InvalidOperationException($"{what} deve estar entre 0 e 1.");
+        }
+    }
+
+    /// <summary>Papel de funcionário: quanto rende em cada tipo de tarefa em relação ao desenvolvedor.</summary>
+    [Serializable]
+    public sealed class RoleDefinition
+    {
+        public EmployeeRole Role;
+        /// <summary>Features, bugs e Notas Técnicas.</summary>
+        public double DevelopmentRate;
+        /// <summary>Chamados de clientes.</summary>
+        public double SupportRate;
+        /// <summary>Incidentes de infraestrutura e projetos internos.</summary>
+        public double OperationsRate;
+        public double SalaryFactor;
+        public double CandidateWeight;
+
+        public RoleDefinition() { }
+
+        public RoleDefinition(EmployeeRole role, double development, double support, double operations, double salary, double candidateWeight)
+        {
+            Role = role;
+            DevelopmentRate = development;
+            SupportRate = support;
+            OperationsRate = operations;
+            SalaryFactor = salary;
+            CandidateWeight = candidateWeight;
+        }
+    }
+
+    /// <summary>Benefício oferecido a todos os contratados. O nome exibido vem da localização pelo <see cref="Id"/>.</summary>
+    [Serializable]
+    public sealed class BenefitDefinition
+    {
+        public string Id;
+        public long MonthlyCostPerPersonCents;
+        public double MoraleBonus;
+        /// <summary>Multiplica o cansaço por minuto de trabalho (1 = sem efeito).</summary>
+        public double EnergyDrainFactor = 1.0;
+
+        public BenefitDefinition() { }
+
+        public BenefitDefinition(string id, long monthlyCostPerPersonCents, double moraleBonus)
+        {
+            Id = id;
+            MonthlyCostPerPersonCents = monthlyCostPerPersonCents;
+            MoraleBonus = moraleBonus;
         }
     }
 
@@ -833,6 +1060,66 @@ namespace Game.Core.Config
             ClientCapacity = clientCapacity;
             MonthlyCostCents = monthlyCostCents;
             UpgradeCostCents = upgradeCostCents;
+        }
+    }
+
+    /// <summary>Rodada de investimento: quanto entra, a fatia cedida, os requisitos e o crescimento cobrado por trimestre.</summary>
+    [Serializable]
+    public sealed class InvestorRoundDefinition
+    {
+        public string Id;
+        public double Equity;
+        public double RevenueMultiple;
+        public long MinAmountCents;
+        public long MaxAmountCents;
+        public int RequiredClients;
+        public long RequiredRevenueCents;
+        public int RequiredReputation;
+        public double QuarterlyGrowth;
+    }
+
+    public enum GoalMetric
+    {
+        ProductLaunched = 0,
+        Clients = 1,
+        MonthlyRevenueCents = 2,
+        AverageSatisfaction = 3,
+        AverageMorale = 4,
+        NotesDeliveredOnTime = 5,
+        ProductLines = 6,
+        OperationProjects = 7,
+    }
+
+    /// <summary>Meta cumprida quando a métrica alcança o alvo. Uma vez cumprida, não se perde.</summary>
+    [Serializable]
+    public sealed class GoalDefinition
+    {
+        public string Id;
+        public GoalMetric Metric;
+        public double Target;
+
+        public GoalDefinition() { }
+
+        public GoalDefinition(string id, GoalMetric metric, double target)
+        {
+            Id = id;
+            Metric = metric;
+            Target = target;
+        }
+    }
+
+    [Serializable]
+    public sealed class StageDefinition
+    {
+        public string Id;
+        public List<GoalDefinition> Goals = new List<GoalDefinition>();
+
+        public StageDefinition() { }
+
+        public StageDefinition(string id, params GoalDefinition[] goals)
+        {
+            Id = id;
+            Goals = new List<GoalDefinition>(goals);
         }
     }
 

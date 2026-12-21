@@ -50,12 +50,20 @@
 - 2026-12-20: a captura do menu feita aos 1,5–3 s após abrir saiu escura. Era o fade da splash "Made with Unity", obrigatória na licença Personal, e não um defeito.
 - 2026-12-20: Fase C, comercial (save v7), com as escolhas do usuário: 5 segmentos e 3 planos de preço fixo. Canais com custo, atribuição e CAC no lugar da campanha única. Calibração em 40 seeds em vez de 5, para não ajustar a economia a poucos casos: caixa final mediano de R$ 3,07 milhões (Fase B: R$ 3,13 milhões). Detalhes em `Plano-Inicio-e-Investimentos.md`, seção 9.
 - 2026-12-20: painel longo espremia a barra superior e o cabeçalho (o flexbox distribuía a falta de espaço entre todos). Corrigido em `Game.uss` com base zero no corpo e na área de rolagem.
+- 2026-12-20: Fase D, pessoas (save v8): papéis, moral, benefícios, reajuste, pedidos de demissão e equipe de vendas. Os papéis entraram seguindo a recomendação do plano. A primeira calibração premiava ignorar a equipe; o clima na reputação foi criado para inverter isso. Detalhes e limitações em `Plano-Inicio-e-Investimentos.md`, seção 10.
+- 2026-12-20: fonte própria na interface, Inter 4.1 (OFL). Sem ela, a UI usava a que encontrasse no Windows, e a aparência mudava entre execuções (ora parecida com Segoe UI, ora com Arial). Gerada por `FontSetup`; o play test reprova se algum texto usar outra fonte ou não for desenhado.
+  - O atlas é dinâmico: o Advanced Text Generator da Unity 6000.7 não aceita atlas estático, e com ele nenhum texto aparecia.
+  - Três execuções seguidas saíram iguais. **Não prova** que o texto corrompido (1 ocorrência, sem causa conhecida) foi resolvido, porque o atlas continua dinâmico.
+- 2026-12-20: testes que abrem janela rodam na tela secundária, a pedido do usuário. `Run-PlayTest.ps1` e `Run-StressTest.ps1` usam `SecondaryScreen.ps1`; sem segunda tela, a janela abre na principal.
+- 2026-12-20: Fase E, investidor e metas (save v9), com as escolhas do usuário: investidor opcional, pressão que escala até a perda do comando e metas por fase com recompensa. Há dois fins de jogo: falência e perda do comando; `Simulation.IsGameOver` cobre os dois. Detalhes e limitações em `Plano-Inicio-e-Investimentos.md`, seção 11.
+- 2026-12-20: o "Resultado projetado" do painel Finanças não descontava o imposto listado logo acima. Corrigido: usa a mesma conta que o investidor avalia.
 
 ## Pendentes
-- Texto da UI corrompido de forma intermitente no executável (visto 1 vez em 2 execuções; ver 2026-12-20).
-- Fases D e E do `Plano-Inicio-e-Investimentos.md` e as decisões 1 e 2 da seção 6.
+- Texto da UI corrompido de forma intermitente no executável (visto 1 vez em 2 execuções; ver 2026-12-20). A fonte própria pode ter resolvido; observar.
+- Dar utilidade clara ao dinheiro do investidor para quem joga bem (ver limitações da Fase E).
 - Modelo comercial (sugestão: premium na Steam).
-- Destinos recorrentes para o caixa no fim de jogo: benefícios e salários, concorrentes, eventos. Linhas de produto, marketing, treinamento e infraestrutura já existem.
+- Destinos recorrentes para o caixa no fim de jogo: concorrentes, eventos. Linhas de produto, marketing, treinamento, infraestrutura, benefícios e salários já existem e não bastaram.
+- Pressão de moral para quem já cuida da equipe, e medir o valor do papel DevOps (o gestor do harness quase não o usa).
 - Crise do 1º ano com o fundador sozinho (ver achado acima).
 - Camada de decisão dos funcionários (Utility AI); hoje o avatar só espelha o núcleo.
 - Áudio (nenhum som ainda) e localização em inglês (os textos estão centralizados em `Presentation/Texts.cs`).

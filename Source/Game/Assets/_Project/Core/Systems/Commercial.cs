@@ -37,8 +37,9 @@ namespace Game.Core.Systems
         public const string Erp = "canal.erp";
         public const string Product = "canal.produto";
         public const string FounderSales = "canal.fundador";
+        public const string SalesTeam = "canal.vendas";
 
-        public static readonly string[] AllChannels = { Organic, Referral, Ads, Accountants, Fairs, Erp, Product, FounderSales };
+        public static readonly string[] AllChannels = { Organic, Referral, Ads, Accountants, Fairs, Erp, Product, SalesTeam, FounderSales };
 
         /// <summary>Base para transformar custo mensal em diário e taxa diária em mensal.</summary>
         public const int DaysPerMonth = 30;
@@ -117,6 +118,7 @@ namespace Game.Core.Systems
                 if (p.ChannelLeadsPerDay > 0 && Operations.IsDone(state, p.Id)) Add(sources, config, p.ChannelId, p.ChannelLeadsPerDay);
             foreach (var l in config.ProductLines)
                 if (l.LeadBonusPerDay > 0 && ProductLines.IsLaunched(state, l.Id)) sources.Add(new LeadSource(Product, l.LeadBonusPerDay, l.SegmentWeights));
+            Add(sources, config, SalesTeam, People.SalesLeadsPerDay(config, state, now));
             if (state.FounderFocus == FounderFocus.Sales) Add(sources, config, FounderSales, config.FounderSalesLeadsPerDay);
             return sources;
         }

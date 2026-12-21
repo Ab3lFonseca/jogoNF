@@ -160,8 +160,8 @@ Cada fase fecha como as anteriores: testes, harness, build, smoke test, play-tes
 
 ## 6. Decisões em aberto
 
-1. **Investidor com participação:** entra (muda o tom, com metas e pressão) ou fica só empréstimo?
-2. **Papéis de funcionário** (dev, suporte, vendas, devops): entram? Recomendo que sim. É o padrão do gênero e torna o suporte uma escolha de contratação.
+1. **Investidor com participação:** decidido em 2026-12-20: entra, mas é opcional, com pressão que escala até a perda do comando. As metas por fase dão recompensa e não bloqueiam nada. Ver seção 11.
+2. **Papéis de funcionário** (dev, suporte, vendas, devops): **entraram na Fase D** (seção 10), seguindo a recomendação deste plano.
 3. **Segmentos de cliente:** decidido em 2026-12-20: entram os 5 da seção 4.1. Ver seção 9.
 4. **Preço:** decidido em 2026-12-20: 3 planos com preço fixo; o jogador escolhe quais vender. Ver seção 9.
 
@@ -289,6 +289,110 @@ A comparação não é só da economia: o gestor automático também mudou. Ele 
 **Limitações e o que ficou de fora:**
 - Cliente antigo mantém plano e mensalidade: não há mudança de plano nem reajuste.
 - Ligar e desligar planos é grátis e imediato.
-- Equipe de vendas depende de papéis de funcionário (Fase D).
+- Equipe de vendas dependia de papéis de funcionário; entrou na Fase D (seção 10).
 - O caixa continua acumulando no 3º ano, no mesmo nível da Fase B. Marketing não é o sumidouro que faltava.
 - Pesos e preços são suposições de jogo, não dados de mercado.
+
+## 10. Fase D: resultado (2026-12-20)
+
+**Implementado (save v8, migração v7→v8):** papéis, moral, benefícios, reajuste salarial, pedidos de demissão e equipe de vendas. A troca de papel fica no painel Equipe; o resto, em Investir → Pessoas.
+
+**Papéis** (rendimento por tipo de trabalho)
+
+| Papel | Desenvolvimento | Suporte | Operação | Salário | Candidatos |
+|---|---|---|---|---|---|
+| Dev | ×1,0 | ×1,0 | ×1,0 | ×1,00 | 45% |
+| Suporte | ×0,5 | ×1,6 | ×0,5 | ×0,75 | 30% |
+| Vendas | não pega tarefas | — | — | ×0,90 | 15% |
+| DevOps | ×0,8 | ×0,8 | ×1,6 | ×1,15 | 10% |
+
+- Vendas traz até 0,5 interessado por dia com habilidade 100; a equipe inteira satura em 1,0. A folha dos vendedores entra como gasto do canal, então o CAC deles é comparável ao dos outros.
+- DevOps aumenta a capacidade da infraestrutura em até 40% com habilidade 100, com teto de 50% somando todos.
+- Trocar de papel recomeça a integração (40% de rendimento, 20 dias) e não muda o salário.
+
+**Moral** (0 a 100; anda 1 ponto por dia até o alvo)
+
+| Componente | Efeito no alvo |
+|---|---|
+| Base | 60 |
+| Salário diante do mercado | −30 a +10 |
+| Benefícios | até +24 |
+| Sobrecarga (carga da equipe acima de 100%) | até −25 |
+
+- Rendimento de 80% (moral 0) a 110% (moral 100). Abaixo de 40 a pessoa pode pedir demissão, com até 80% de chance por mês em 0.
+- Cada pedido de demissão custa 2 de reputação e tira 4 de moral de quem ficou.
+- **Clima:** com 3 contratados ou mais, moral média de 75 para cima dá +2 de reputação na virada do mês; abaixo de 60, tira 2.
+- Treinar ou ganhar habilidade sobe o salário de mercado. Quem não recebe reajuste perde moral.
+
+| Benefício | Custo por pessoa/mês | Moral | Extra |
+|---|---|---|---|
+| Home office | R$ 120 | +5 | cansa 10% menos |
+| Vale-refeição | R$ 450 | +9 | — |
+| Plano de saúde | R$ 350 | +10 | — |
+
+Benefícios são cobrados por dia de uso, no fechamento. Cortar um tira 12 de moral de cada contratado.
+
+**Harness, 40 seeds, 3 anos** (`ManySeeds_Managed_Report`, com o mesmo gestor nos dois casos)
+
+| Medida | Cuida da equipe | Ignora salários e benefícios |
+|---|---|---|
+| Falências | 0 | 0 |
+| Satisfação média abaixo de 50 em algum dia do 1º ano | 2 | 2 |
+| Pedidos de demissão por partida | 0,0 | 4,0 |
+| Caixa final mediano | R$ 3,73 milhões | R$ 3,40 milhões |
+
+Comparando seed a seed, cuidar termina com mais caixa em 24 de 40, com diferença mediana de R$ 282 mil.
+
+**Calibração:** na primeira versão, ignorar a equipe era mais lucrativo (R$ 3,69 contra R$ 3,23 milhões), mesmo com 3,7 demissões por partida. A causa é que o ganho de rendimento não pagava reajustes e benefícios. O clima na reputação, o abalo dos colegas e benefícios mais baratos inverteram o resultado.
+
+**Limitações e o que ficou de fora:**
+- A vantagem de cuidar é pequena, e os parâmetros foram ajustados e medidos nas mesmas 40 seeds. É um indício, não uma prova.
+- Na seed 26, cuidar foi pior: satisfação mínima de 24 no 1º ano (45 ignorando) e R$ 0,42 milhão no fim (R$ 1,45 milhão ignorando).
+- Quem oferece os três benefícios e corrige salários nunca vê um pedido de demissão. Falta pressão para o jogador cuidadoso.
+- O gestor terminou com DevOps em 1 de 40 partidas. O papel é coberto só por testes unitários, e o valor dele não está medido.
+- O gestor também mudou nesta fase: contrata por papel e muda de escritório com 1 mês de reserva quando a receita cobre os custos novos. Os números não são comparáveis um a um com a Fase C.
+- O caixa continua acumulando no 3º ano, agora acima da Fase C. Benefícios e salários também não são o sumidouro que faltava.
+- Trilhas de treinamento (seção 4.3) não entraram.
+- Valores de salário, benefício e moral são suposições de jogo, não dados de mercado.
+
+## 11. Fase E: resultado (2026-12-20)
+
+**Implementado (save v9, migração v8→v9):** investidor opcional, metas trimestrais com pressão, perda do comando como segundo fim de jogo, recompra e metas por fase. Tudo no painel novo **Metas**.
+
+**Rodadas** (cada uma vale uma vez por partida)
+
+| Rodada | Fatia | Dinheiro | Exige | Crescimento cobrado por trimestre |
+|---|---|---|---|---|
+| Investidor anjo | 15% | 12 meses de receita, de R$ 50 mil a R$ 150 mil | 8 clientes | até 40% |
+| Seed | 20% | 10 meses de receita, de R$ 300 mil a R$ 1,5 milhão | 100 clientes, R$ 40 mil/mês, reputação 50 | até 50% |
+
+- **Crescimento:** o cobrado cai com o tamanho, `máximo × 300 mil ÷ (300 mil + receita)`, com piso de 3%. Também é preciso satisfação média de 60.
+- **Lucro:** a cada fechamento com lucro, o investidor leva a fatia dele. Prejuízo não gera cobrança.
+- **Prazo:** trimestre civil. A primeira meta tem pelo menos 80 dias.
+- **Pressão:** 1 falha = aviso; 2 seguidas = exigência; 3 = o fundador perde o comando e o jogo acaba.
+- **Resposta à exigência**, em até 30 dias:
+  - plano de cortes: sem contratar nem anunciar até o fim do trimestre, e a meta vira não ter prejuízo. Cumprir baixa a pressão um degrau;
+  - meta cheia: sem restrições. Cumprir zera a pressão. É o que vale se ninguém responder.
+- **Recompra:** fatia × 12 meses de receita, no mínimo 150% do investido.
+
+**Metas por fase:** 3 ou 4 por nível de escritório. Cada meta dá +1 de reputação, e a fase completa dá mais +1. Meta cumprida não se perde. Em saves antigos, o que já foi alcançado é reconhecido no dia seguinte, com a reputação correspondente.
+
+**Harness, 40 seeds, 3 anos** (`ManySeeds_Managed_Report`)
+
+| Gestor | Metas cumpridas | Metas falhas | Exigências respondidas | Perdas de comando | Caixa final mediano |
+|---|---|---|---|---|---|
+| Cuida da equipe, sem investidor | — | — | — | — | R$ 4,44 milhões |
+| Cuida da equipe, com investidor | 375 | 1 | 0 | 0 | R$ 3,04 milhões |
+| Ignora a equipe, com investidor | 298 | 7 | 3 | 0 | R$ 4,11 milhões |
+| Ignora a equipe e as alavancas, com investidor | 198 | 122 | 74 | 0 | R$ 0,84 milhão |
+
+Nenhuma partida faliu em nenhum dos casos.
+
+**Calibração:** na primeira versão a cobrança (15% e 20%) era irrelevante, porque o crescimento real no pior decil ia de 20% a 70% por trimestre. O plano de cortes zerava a pressão; agora só baixa um degrau.
+
+**Limitações:**
+- Para quem joga bem, a pressão quase não aparece: 1 falha em 376 metas. Ela pesa em quem joga mal.
+- O gestor automático nunca perdeu o comando, porque sempre responde à exigência. A perda foi verificada por teste unitário e no play test, com a meta forçada, não numa partida natural.
+- O dinheiro do investidor não deu vantagem mensurável ao gestor que joga bem: ele termina com R$ 1,4 milhão a menos, somando a parte do lucro e a recompra. O gestor também não usa o dinheiro para acelerar de propósito.
+- As metas por fase deixaram a economia mais generosa: sem investidor, o caixa mediano passou de R$ 3,73 para R$ 4,44 milhões. O acúmulo no 3º ano piorou.
+- Parâmetros ajustados e medidos nas mesmas 40 seeds. Percentuais, múltiplos e valores são suposições de jogo, não dados de mercado.

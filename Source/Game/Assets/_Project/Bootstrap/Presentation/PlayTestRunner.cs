@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Game.Core;
+using Game.Core.Kernel;
 using Game.Core.State;
 using Game.Core.Systems;
 using UnityEngine;
@@ -145,6 +146,15 @@ namespace Game.Bootstrap.Presentation
             Operations.Complete(sim.State, "ops.testes_automatizados");
             Operations.Record(sim.State, bugs: 1.5, points: 450);
             Check(Operations.Effects(sim.Config, sim.State).BugFactor < 1, "efeito do projeto concluído");
+            // Pessoas (save v8): papel, benefício e um salário defasado, para o painel mostrar moral e reajuste.
+            var hire = sim.State.Employees.Find(e => !e.IsFounder && !e.IsIntern);
+            Check(_ctl.Run(() => sim.Execute(new SetEmployeeRoleCommand(hire.Id, EmployeeRole.Support))) && hire.Role == EmployeeRole.Support, "troca de papel");
+            Check(_ctl.Run(() => sim.Execute(new SetBenefitCommand("benef.plano_saude", true))) && sim.State.Benefits.Count == 1, "benefício ligado");
+            sim.State.CashCents = Math.Max(sim.State.CashCents, 200_000_00);
+            hire.MonthlySalaryCents = People.MarketSalaryCents(sim.Config, hire.Skill, hire.Role) * 7 / 10;
+            var seller = new CandidateState { Id = sim.State.AllocateId(), Name = "Vera Teste", Skill = 70, Role = EmployeeRole.Sales, MonthlySalaryCents = 5_600_00, ExpiresAtMinutes = long.MaxValue };
+            sim.State.Candidates.Add(seller);
+            Check(_ctl.Run(() => sim.Execute(new HireCandidateCommand(seller.Id))) && People.SalesLeadsPerDay(sim.Config, sim.State, sim.Now) > 0, "vendedor traz interessados");
             // Três semanas com os canais ligados, para o painel Comercial ter clientes, gasto e CAC reais.
             _ctl.SetSpeed(0);
             sim.AdvanceDays(21);
@@ -157,6 +167,14 @@ namespace Game.Bootstrap.Presentation
                 _ctl.Hud.OpenInvestments(fronts[i]);
                 yield return Wait(0.6f);
                 yield return Shot($"{16 + i}-investir-{fronts[i].ToString().ToLowerInvariant()}");
+                if (fronts[i] == GameHud.InvestFront.People)
+                {
+                    _ctl.Hud.ScrollPanelTo(1f);
+                    yield return Wait(0.3f);
+                    yield return Shot("18b-investir-people-fim");
+                    _ctl.Hud.ScrollPanelTo(0f);
+                    continue;
+                }
                 if (fronts[i] != GameHud.InvestFront.Commercial) continue;
                 // A frente Comercial é longa: fotografa o meio e o fim.
                 _ctl.Hud.ScrollPanelTo(0.5f);
@@ -167,6 +185,33 @@ namespace Game.Bootstrap.Presentation
                 yield return Shot("17c-investir-commercial-fim");
                 _ctl.Hud.ScrollPanelTo(0f);
             }
+            Check(hire.Morale < sim.Config.MoraleAtHiring, $"salário defasado derruba a moral ({hire.Morale:0})");
+            Check(_ctl.Run(() => sim.Execute(new AdjustSalaryCommand(hire.Id))) && Math.Abs(People.SalaryGap(sim.Config, hire)) < 1e-9, "reajuste salarial");
+            _ctl.Hud.Open(HudPanel.None);
+            _ctl.Hud.OpenRolePicker(hire.Id);
+            yield return Wait(0.6f);
+            yield return Shot("19-equipe-papeis");
+            _ctl.Hud.Open(HudPanel.Clients);
+            yield return Wait(0.6f);
+            yield return Shot("20-clientes-segmento-plano");
+            _ctl.Hud.Open(HudPanel.None);
+
+            // Metas e investidor (save v9). A carteira é completada só para o teste, para a rodada abrir.
+            _ctl.Hud.Open(HudPanel.Goals);
+            yield return Wait(0.6f);
+            yield return Shot("21-metas");
+            while (sim.State.Clients.Count < Investors.Find(sim.Config, "rodada.anjo").RequiredClients)
+                sim.State.Clients.Add(new ClientState { Id = sim.State.AllocateId(), Name = "Cliente Teste", MonthlyFeeCents = 400_00, SignedAtMinutes = sim.State.NowMinutes, PlanId = "plano.empresarial", SegmentId = sim.State.Clients.Count > 0 ? sim.State.Clients[0].SegmentId : sim.Config.ClientSegments[0].Id });
+            long cashBefore = sim.State.CashCents;
+            Check(_ctl.Run(() => sim.Execute(new AcceptInvestmentCommand("rodada.anjo"))) && sim.State.CashCents > cashBefore && Investors.IsActive(sim.State), "investimento anjo aceito");
+            sim.State.Investor.Pressure = sim.Config.InvestorMissesToOust - 1;
+            sim.State.Investor.ResponseUntilMinutes = sim.State.NowMinutes + 20L * GameTime.MinutesPerDay;
+            yield return Wait(0.6f);
+            yield return Shot("22-metas-exigencia");
+            _ctl.Hud.ScrollPanelTo(1f);
+            yield return Wait(0.3f);
+            yield return Shot("22b-metas-rodadas");
+            Check(_ctl.Run(() => sim.Execute(new RespondToInvestorCommand(false))) && !Investors.AwaitsResponse(sim.State), "resposta à exigência");
             _ctl.Hud.Open(HudPanel.None);
 
             long savedAt = sim.State.NowMinutes;
@@ -195,12 +240,28 @@ namespace Game.Bootstrap.Presentation
                   && string.Join(",", loaded.CompletedProjects) == savedProjects
                   && Operations.IsInDevelopment(loaded, "ops.base_conhecimento") == projectInDevelopment && loaded.Operations.Total.PointsSaved >= 450,
                 "save preserva projetos de operação e relatório");
+            Check(loaded != null && loaded.Benefits.Contains("benef.plano_saude")
+                  && loaded.Employees.Exists(e => e.Id == hire.Id && e.Role == EmployeeRole.Support && Math.Abs(e.Morale - hire.Morale) < 1e-9)
+                  && loaded.Employees.Exists(e => e.Role == EmployeeRole.Sales),
+                "save preserva papéis, moral e benefícios");
+            Check(loaded != null && Investors.IsActive(loaded) && loaded.Investor.Pressure == sim.Config.InvestorMissesToOust - 1
+                  && loaded.Investor.GoalEndsAtMinutes == sim.State.Investor.GoalEndsAtMinutes && loaded.CompletedGoals.Count == sim.State.CompletedGoals.Count,
+                "save preserva investidor e metas");
             yield return Wait(1f);
 
             _ctl.TogglePauseMenu();
             yield return Wait(0.4f);
             yield return Shot("09-pausa");
             _ctl.TogglePauseMenu();
+
+            // Fim de jogo pelo investidor: a última meta fica impossível e o trimestre vira.
+            var last = _ctl.Simulation;
+            last.State.CashCents = Math.Max(last.State.CashCents, 2_000_000_00);
+            last.State.Investor.GoalRevenueCents = long.MaxValue / 4;
+            last.AdvanceDays(190);
+            yield return Wait(0.6f);
+            Check(last.IsGameOver && last.State.IsFounderOusted && !last.State.IsBankrupt, "o fundador perde o comando após metas descumpridas");
+            yield return Shot("23-perda-do-comando");
             Finish();
         }
 
@@ -235,8 +296,10 @@ namespace Game.Bootstrap.Presentation
 
         private IEnumerator Shot(string name)
         {
-            if (string.IsNullOrEmpty(_screenshotDir)) yield break;
             yield return new WaitForEndOfFrame();
+            string fontProblem = _ctl.Hud.FindFontProblem();
+            Check(fontProblem == null, $"fonte do projeto em {name}{(fontProblem == null ? string.Empty : ": " + fontProblem)}");
+            if (string.IsNullOrEmpty(_screenshotDir)) yield break;
             try
             {
                 Directory.CreateDirectory(_screenshotDir);

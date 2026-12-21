@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using Game.Core.Save;
+using Game.Core.State;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
@@ -126,6 +127,15 @@ namespace Game.Infrastructure.Save
                 throw new SaveFormatException("Dados comerciais ausentes ou inválidos no save.");
             if (s.Employees.Count == 0 || !s.Employees.Exists(e => e != null && e.IsFounder))
                 throw new SaveFormatException("Save sem fundador.");
+            if (s.Benefits == null || s.BenefitsAccruedCents < 0) throw new SaveFormatException("Benefícios ausentes ou inválidos no save.");
+            var inv = s.Investor;
+            if (inv == null || inv.RoundsTaken == null || s.CompletedGoals == null || double.IsNaN(inv.Equity) || inv.Equity < 0 || inv.Equity >= 1
+                || inv.InvestedCents < 0 || inv.DistributedCents < 0 || inv.Pressure < 0 || inv.GoalRevenueCents < 0
+                || (inv.Equity > 0 && inv.GoalEndsAtMinutes <= 0))
+                throw new SaveFormatException("Investidor ou metas inválidos no save.");
+            foreach (var e in s.Employees)
+                if (e == null || double.IsNaN(e.Morale) || e.Morale < 0 || e.Morale > 100 || !Enum.IsDefined(typeof(EmployeeRole), e.Role))
+                    throw new SaveFormatException("Funcionário com moral ou papel inválido.");
             foreach (var c in s.Clients)
             {
                 if (c == null || double.IsNaN(c.Satisfaction) || c.Satisfaction < 0 || c.Satisfaction > 100)

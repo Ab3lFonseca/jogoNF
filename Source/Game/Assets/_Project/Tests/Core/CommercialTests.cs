@@ -257,6 +257,7 @@ namespace Game.Core.Tests
         {
             var config = Quiet();
             var fair = Commercial.FindFair(config, "feira.varejo");
+            config.Stages.Clear(); // sem a reputação das metas de fase
             fair.LeadsPerDay = 1;
             fair.LeadDays = 5;
             var sim = MarketReady(config, out var s);

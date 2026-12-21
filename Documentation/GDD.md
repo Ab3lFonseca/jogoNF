@@ -74,8 +74,8 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
 - A perda de reputação por churn tem teto de 3 por mês.
 
 **Equipe, escritório, suporte e impostos (2026-12-20, save v3):**
-- **Contratação:** 3 candidatos renovados toda segunda-feira (habilidade 20–85), que expiram em 7 dias.
-  O salário pedido é R$ 2.000 + R$ 60 por ponto de habilidade, ±10%. Contratar custa R$ 1.000.
+- **Contratação:** 4 candidatos (3 até o save v7) renovados toda segunda-feira (habilidade 20–85), que expiram em 7 dias.
+  O salário pedido é R$ 2.000 + R$ 60 por ponto de habilidade, vezes o fator do papel (save v8), ±10%. Contratar custa R$ 1.000.
   O contratado começa rendendo 40% e chega a 100% em 20 dias.
 - **Demissão:** rescisão de 1,5 salário, e as tarefas em andamento voltam à fila. O fundador não pode ser demitido.
 - **Folha:** salário + 35% de encargos (exceto fundador) + R$ 400 de estrutura por pessoa.
@@ -106,6 +106,10 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
 - **Empréstimo:** capital de giro com limite atrelado à receita, 2,5% ao mês, 12 parcelas no fechamento.
 
 **Comercial (2026-12-20, save v7):** cada interessado chega por um canal, pertence a um de 5 segmentos (varejo, serviços, indústria, transporte, escritórios contábeis) e quer um de 3 planos (Básico, Pro, Empresarial). O jogador decide quais planos vender, quanto gastar em anúncios, se mantém a parceria com contadores e em quais feiras do ano se inscreve; também pode abrir o canal de ERPs com um projeto da equipe. O painel mostra por canal o custo por cliente (CAC), a receita e em quantos meses ele se paga. Valores em `Plano-Inicio-e-Investimentos.md`, seção 9.
+
+**Pessoas (2026-12-20, save v8):** cada contratado tem um papel (Dev, Suporte, Vendas ou DevOps), que define o que ele faz bem, quanto custa e o que pega do Backlog. Vendedores não pegam tarefas: trazem clientes. Cada um também tem moral, puxada pelo salário diante do mercado, pelos benefícios e pela sobrecarga. Moral baixa reduz o rendimento e leva a pedidos de demissão; o clima da equipe mexe na reputação todo mês. O jogador responde com reajustes, benefícios (home office, vale-refeição, plano de saúde), contratação e troca de papel. Valores em `Plano-Inicio-e-Investimentos.md`, seção 10.
+
+**Investidor e metas (2026-12-20, save v9):** cada nível de escritório tem 3 ou 4 metas visíveis que dão reputação e não bloqueiam nada. O investidor é opcional: põe dinheiro na empresa em troca de uma fatia, leva essa parte do lucro e cobra crescimento e satisfação a cada trimestre. Falhas seguidas escalam de aviso para exigência (cortar gastos ou manter a meta) e, na terceira, o fundador perde o comando. O jogador pode recomprar a fatia. Valores em `Plano-Inicio-e-Investimentos.md`, seção 11.
 
 **Produtos e investimentos (2026-12-20, save v4):**
 - **Linhas de produto.** Cada linha é outro documento fiscal. Desenvolver custa caixa na hora e vira tarefa no Backlog. Depois de lançada, a linha traz interessados dos segmentos que atende, e os clientes contratam o módulo, que soma na mensalidade: 25% já assinam com ele, e quem tem satisfação ≥ 60 adota aos poucos (chance ×2 no segmento atendido, ×0,4 nos outros; o plano Básico não aceita módulos).
@@ -138,9 +142,9 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
 - HUD com:
   - barra de indicadores;
   - alerta fiscal;
-  - painéis de Backlog (prioridades), Equipe (contratar e demitir), Escritório (mudar), Produtos (linhas), Investir (infraestrutura, marketing, treinamento), Clientes, Fisco e Finanças;
+  - painéis de Backlog (prioridades), Equipe (contratar e demitir), Escritório (mudar), Produtos (linhas), Investir (infraestrutura, marketing, treinamento), Clientes, Fisco, Finanças e Metas;
   - notificações.
-- Menus principal, de pausa e de falência.
+- Menus principal, de pausa e de fim de jogo (falência ou perda do comando).
 - Velocidades: pausa, 1× (1 hora de jogo por segundo), 2× e 4×.
 
 Outros eventos: instabilidade da SEFAZ (força contingência), certificado A1 de cliente vencendo, pico de

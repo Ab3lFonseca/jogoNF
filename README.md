@@ -12,6 +12,7 @@ fiscais eletrônicos brasileiros e a transforma numa grande empresa de tecnologi
 - clientes com satisfação, suporte com SLA e Notas Técnicas com prazo;
 - alavancas para o 1º ano: medidor de carga, foco do fundador, limite de vendas com fila de espera, estagiário, freelancer e empréstimo;
 - projetos internos de operação (base de conhecimento, testes, CI/CD, monitoramento, portal do cliente, acompanhamento fiscal), com efeito estimado e relatório de retorno, no painel Investir por frentes;
+- investidor opcional com metas trimestrais e metas por fase, no painel Metas;
 - finanças com folha, aluguel e impostos;
 - salvamento.
 
@@ -44,8 +45,10 @@ O jogo salva sozinho a cada fechamento de mês e ao sair. Os saves ficam em
 Teste automatizado da interface no executável: joga pela HUD, captura telas e reprova se houver erro no log.
 
 ```powershell
-.\Build\Windows\FiscalTycoon.exe -screen-fullscreen 0 --play-test --play-report Logs\play.txt --play-screenshots Logs\play
+.\Scripts\Run-PlayTest.ps1
 ```
+
+A janela abre na tela secundária, se houver. Relatório, log e capturas ficam em `Logs\playtest-<data>\`.
 
 Os modelos 3D são CC0 (Kenney). Veja [CREDITS.md](CREDITS.md).
 

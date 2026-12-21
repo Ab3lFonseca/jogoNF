@@ -25,6 +25,7 @@ namespace Game.Bootstrap.Presentation
         Finance,
         Products,
         Investments,
+        Goals,
     }
 
     /// <summary>
@@ -57,6 +58,9 @@ namespace Game.Bootstrap.Presentation
         private readonly Button[] _speedButtons = new Button[4];
         private readonly VisualElement _alertBar;
         private readonly Label _alertText;
+        private HudPanel _alertPanel = HudPanel.Fiscal;
+        /// <summary>Ação de investidor à espera do segundo clique (id da rodada ou "recompra").</summary>
+        private string _pendingInvestor;
         private readonly Dictionary<HudPanel, Button> _navButtons = new Dictionary<HudPanel, Button>();
         private readonly VisualElement _panel;
         private readonly Label _panelTitle;
@@ -78,6 +82,8 @@ namespace Game.Bootstrap.Presentation
         private int _generation;
         private InvestFront _investFront = InvestFront.Operations;
         private int _pendingFireId;
+        /// <summary>Contratado com a escolha de papel aberta no painel Equipe; 0 = nenhum.</summary>
+        private int _roleEditId;
         private float _pendingFireUntil;
         private EmployeeAvatar _selected;
 
@@ -129,7 +135,7 @@ namespace Game.Bootstrap.Presentation
             _alertBar = E("alert-bar", "hidden");
             _alertText = L(string.Empty, "alert-text");
             _alertBar.Add(_alertText);
-            _alertBar.RegisterCallback<ClickEvent>(_ => Open(HudPanel.Fiscal));
+            _alertBar.RegisterCallback<ClickEvent>(_ => { if (_openPanel != _alertPanel) Open(_alertPanel); });
             _hud.Add(_alertBar);
 
             // Corpo: navegação + painel
@@ -147,6 +153,7 @@ namespace Game.Bootstrap.Presentation
             AddNav(nav, HudPanel.Clients, "Clientes");
             AddNav(nav, HudPanel.Fiscal, "Fisco");
             AddNav(nav, HudPanel.Finance, "Finanças");
+            AddNav(nav, HudPanel.Goals, "Metas");
 
             _panel = E("side-panel", "hidden");
             body.Add(_panel);
@@ -202,10 +209,36 @@ namespace Game.Bootstrap.Presentation
             Open(HudPanel.None);
         }
 
+        /// <summary>
+        /// Primeiro texto visível fora da fonte do projeto ou sem tamanho na tela; null se está tudo certo (play-test).
+        /// </summary>
+        public string FindFontProblem()
+        {
+            string problem = null;
+            _root.Query<TextElement>().ForEach(t =>
+            {
+                if (problem != null || string.IsNullOrEmpty(t.text)) return;
+                var font = t.resolvedStyle.unityFontDefinition.fontAsset;
+                if (font == null || font.name != "InterRegular") problem = $"\"{t.text}\" usa {(font == null ? "fonte do sistema" : font.name)}";
+                else if (t.MeasureTextSize(t.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x <= 0f)
+                    problem = $"\"{t.text}\" não é desenhado";
+            });
+            return problem;
+        }
+
+        /// <summary>Abre o painel Equipe com a escolha de papel de uma pessoa (usado pelo play-test).</summary>
+        public void OpenRolePicker(int employeeId)
+        {
+            _roleEditId = employeeId;
+            _panelKey = null;
+            if (_openPanel != HudPanel.Team) Open(HudPanel.Team);
+        }
+
         public void Open(HudPanel panel)
         {
             if (panel != HudPanel.None && panel == _openPanel) panel = HudPanel.None;
             _openPanel = panel;
+            _pendingInvestor = null;
             _panelKey = null;
             foreach (var kv in _navButtons) kv.Value.EnableInClassList("selected", kv.Key == panel);
             _panel.EnableInClassList("hidden", panel == HudPanel.None);
@@ -304,6 +337,16 @@ namespace Game.Bootstrap.Presentation
                 if (n.Status == TechnicalNoteStatus.Overdue) { urgent = n; break; }
                 if (n.Status == TechnicalNoteStatus.Pending && (urgent == null || n.EffectiveAtMinutes < urgent.EffectiveAtMinutes)) urgent = n;
             }
+            // A exigência do investidor só perde para uma nota técnica já vencida.
+            if (Investors.AwaitsResponse(sim.State) && urgent?.Status != TechnicalNoteStatus.Overdue)
+            {
+                _alertPanel = HudPanel.Goals;
+                _alertBar.RemoveFromClassList("hidden");
+                _alertBar.AddToClassList("overdue");
+                _alertText.text = $"O investidor exige uma resposta em {Texts.Days(sim.State.Investor.ResponseUntilMinutes - sim.State.NowMinutes)}: cortar gastos ou manter a meta. Se falhar de novo, você perde o comando.";
+                return;
+            }
+            _alertPanel = HudPanel.Fiscal;
             if (urgent == null)
             {
                 _alertBar.AddToClassList("hidden");
@@ -327,12 +370,14 @@ namespace Game.Bootstrap.Presentation
             if (e == null) return;
             var task = e.CurrentTaskId != 0 ? FindTask(sim.State, e.CurrentTaskId) : null;
             double onboarding = WorkSystem.OnboardingFactor(sim.Config, e, sim.Now);
-            _selectionTitle.text = e.Name + (e.IsFounder ? " (fundador)" : string.Empty);
+            _selectionTitle.text = e.Name + (e.IsFounder ? " (fundador)" : $" ({Texts.Role(e.Role)})");
             var sb = new StringBuilder();
-            sb.Append("Habilidade ").Append(e.Skill).Append(" · energia ").Append($"{e.Energy:0}%").Append('\n');
+            sb.Append("Habilidade ").Append(e.Skill).Append(" · energia ").Append($"{e.Energy:0}%");
+            if (!e.IsFounder) sb.Append(" · moral ").Append($"{e.Morale:0}");
+            sb.Append('\n');
             sb.Append("Custo mensal: ").Append(Texts.Money(FinanceSystem.MonthlyCost(sim.Config, e).Cents, showCents: false)).Append('\n');
             if (onboarding < 0.999) sb.Append("Em integração: rende ").Append(Texts.Percent(onboarding)).Append('\n');
-            sb.Append(task != null ? $"Trabalhando em: {TaskTitle(sim.State, task)} ({Texts.Percent(task.Progress / task.EffortPoints)})" : "Sem tarefa: o backlog está vazio ou todos estão ocupados.");
+            sb.Append(task != null ? $"Trabalhando em: {TaskTitle(sim.State, task)} ({Texts.Percent(task.Progress / task.EffortPoints)})" : People.IsSelling(sim.State, e) ? "Vendendo." : "Sem tarefa: não há nada no Backlog para esta pessoa.");
             _selectionBody.text = sb.ToString();
         }
 
@@ -359,6 +404,7 @@ namespace Game.Bootstrap.Presentation
                 case HudPanel.Clients: BuildClients(sim); break;
                 case HudPanel.Fiscal: BuildFiscal(sim); break;
                 case HudPanel.Finance: BuildFinance(sim); break;
+                case HudPanel.Goals: BuildGoals(sim); break;
                 case HudPanel.Products: BuildProducts(sim); break;
                 case HudPanel.Investments: BuildInvestments(sim); break;
             }
@@ -379,7 +425,8 @@ namespace Game.Bootstrap.Presentation
                     break;
                 case HudPanel.Team:
                     sb.Append(s.FounderFocus).Append('|');
-                    foreach (var e in s.Employees) sb.Append(e.Id).Append(':').Append(e.CurrentTaskId).Append(',');
+                    foreach (var e in s.Employees) sb.Append(e.Id).Append(':').Append(e.CurrentTaskId).Append(e.Role).Append(',');
+                    sb.Append(_roleEditId).Append('|').Append(s.Benefits.Count);
                     sb.Append('|');
                     foreach (var c in s.Candidates) sb.Append(c.Id).Append(CanAfford(sim, sim.Config.RecruitmentCostCents) ? 'y' : 'n').Append(',');
                     sb.Append('|').Append(_pendingFireId).Append('|').Append(sim.OfficeCapacity);
@@ -392,7 +439,15 @@ namespace Game.Bootstrap.Presentation
                     sb.Append(s.LoanInstallmentsLeft).Append('|').Append(_ctl.MonthHistory.Count).Append('|')
                       .Append(FinanceSystem.LoanLimitCents(sim.Config, s) / 100_000).Append('|').Append(CanAfford(sim, s.LoanBalanceCents)).Append('|')
                       .Append(s.Employees.Count).Append('|').Append(s.OfficeTier).Append('|').Append(s.InfraLevel).Append('|')
-                      .Append(s.AdBudgetLevel).Append(s.AccountantPartnership ? 'P' : '-').Append(s.MarketingAccruedCents > 0 ? 'a' : '-').Append(s.CompletedProjects.Count);
+                      .Append(s.AdBudgetLevel).Append(s.AccountantPartnership ? 'P' : '-').Append(s.MarketingAccruedCents > 0 ? 'a' : '-').Append(s.Benefits.Count).Append(s.CompletedProjects.Count)
+                      .Append('|').Append(Investors.IsActive(s));
+                    break;
+                case HudPanel.Goals:
+                    var inv = s.Investor;
+                    sb.Append(s.OfficeTier).Append('|').Append(s.CompletedGoals.Count).Append('|').Append(_pendingInvestor).Append('|')
+                      .Append(inv.RoundsTaken.Count).Append(inv.Equity > 0 ? 'I' : '-').Append(inv.Pressure).Append('|').Append(inv.GoalEndsAtMinutes)
+                      .Append(inv.Austerity ? 'C' : '-').Append(Investors.AwaitsResponse(s) ? 'R' : '-').Append(CanAfford(sim, Investors.BuybackCents(sim.Config, s)) ? 'y' : 'n');
+                    foreach (var round in sim.Config.InvestorRounds) sb.Append('|').Append(Investors.BlockReason(s, round));
                     break;
                 case HudPanel.Office:
                     sb.Append(s.OfficeTier).Append('|').Append(NextTier(sim) is OfficeTierDefinition next && s.CashCents >= next.UpgradeCostCents);
@@ -416,7 +471,8 @@ namespace Game.Bootstrap.Presentation
                     sb.Append('|').Append(s.FairRegistrations.Count);
                     foreach (var f in sim.Config.Fairs) sb.Append(CanAfford(sim, f.CostCents) ? 'y' : 'n');
                     sb.Append('|').Append(CanAfford(sim, sim.Config.TrainingCostCents)).Append('|');
-                    foreach (var e in s.Employees) sb.Append(e.Id).Append(':').Append(e.Skill).Append(sim.CanTrainNow(e) ? 't' : 'w').Append(',');
+                    foreach (var e in s.Employees) sb.Append(e.Id).Append(':').Append(e.Skill).Append(sim.CanTrainNow(e) ? 't' : 'w').Append(e.MonthlySalaryCents).Append(',');
+                    sb.Append('|').Append(string.Join(",", s.Benefits));
                     int nextInfra = s.InfraLevel + 1;
                     sb.Append('|').Append(nextInfra < sim.Config.InfraLevels.Count && CanAfford(sim, sim.Config.InfraLevels[nextInfra].UpgradeCostCents));
                     break;
@@ -527,12 +583,14 @@ namespace Game.Bootstrap.Presentation
             _panelScroll.Add(L($"{Texts.Focus(s.FounderFocus)}: {Texts.FocusHelp(s.FounderFocus)}.", "row-detail"));
 
             _panelScroll.Add(L("Pessoas", "section-title"));
+            long perPerson = People.BenefitsPerPersonCents(cfg, s);
+            if (perPerson > 0) _panelScroll.Add(L($"Benefícios somam {Texts.Money(perPerson, false)}/mês por contratado, fora dos valores abaixo.", "row-detail"));
             foreach (var emp in s.Employees)
             {
                 var e = emp;
                 var row = E("row");
                 var main = E("row-main");
-                main.Add(L(e.Name + (e.IsFounder ? " (fundador)" : e.IsIntern ? " (estagiário)" : string.Empty), "row-title"));
+                main.Add(L(e.Name + (e.IsFounder ? " (fundador)" : $" · {Texts.Role(e.Role)}{(e.IsIntern ? " (estágio)" : string.Empty)}"), "row-title"));
                 var detail = L(string.Empty, "row-detail");
                 main.Add(detail);
                 var bar = Bar(out var fill);
@@ -540,6 +598,7 @@ namespace Game.Bootstrap.Presentation
                 row.Add(main);
                 if (!e.IsFounder)
                 {
+                    row.Add(B(_roleEditId == e.Id ? "Fechar" : "Papel", () => { _roleEditId = _roleEditId == e.Id ? 0 : e.Id; _panelKey = null; _nextTick = 0f; }, "btn", "small"));
                     long severance = e.IsIntern ? 0 : (long)Math.Round(e.MonthlySalaryCents * cfg.SeveranceSalaries);
                     if (_pendingFireId == e.Id)
                         row.Add(B($"Confirmar ({Texts.Money(severance, false)})", () => { _pendingFireId = 0; _ctl.Run(() => sim.Execute(new FireEmployeeCommand(e.Id))); }, "btn", "small", "danger"));
@@ -547,16 +606,19 @@ namespace Game.Bootstrap.Presentation
                         row.Add(B("Demitir", () => { _pendingFireId = e.Id; _pendingFireUntil = Time.unscaledTime + 4f; _panelKey = null; _nextTick = 0f; }, "btn", "small"));
                 }
                 _panelScroll.Add(row);
+                if (!e.IsFounder && _roleEditId == e.Id) AddRolePicker(sim, e);
 
                 void Refresh()
                 {
                     var task = e.CurrentTaskId != 0 ? FindTask(s, e.CurrentTaskId) : null;
                     double onboarding = WorkSystem.OnboardingFactor(cfg, e, sim.Now);
                     string doing = task != null ? TaskTitle(s, task)
-                        : e.IsFounder && s.FounderFocus == FounderFocus.Sales ? "vendendo" : "sem tarefa";
+                        : People.IsSelling(s, e) ? "vendendo" : "sem tarefa";
+                    string morale = e.IsFounder ? string.Empty : $" · moral {e.Morale:0}";
                     string ramp = onboarding < 0.999 ? $" · integração {Texts.Percent(onboarding)}" : string.Empty;
                     string contract = e.IsIntern ? $" · rende {Texts.Percent(cfg.InternWorkFactor)} · contrato até {Texts.Date(new GameTime(e.ContractEndsAtMinutes))}" : string.Empty;
-                    detail.text = $"Habilidade {e.Skill} · {Texts.Money(FinanceSystem.MonthlyCost(cfg, e).Cents, false)}/mês{ramp}{contract} · {doing}";
+                    detail.text = $"Habilidade {e.Skill}{morale} · {Texts.Money(FinanceSystem.MonthlyCost(cfg, e).Cents, false)}/mês{ramp}{contract} · {doing}";
+                    detail.EnableInClassList("bad", !e.IsFounder && e.Morale < cfg.MoraleRiskThreshold);
                     SetBar(fill, e.Energy / 100.0);
                 }
                 Refresh();
@@ -571,7 +633,7 @@ namespace Game.Bootstrap.Presentation
                 var c = cand;
                 var row = E("row");
                 var main = E("row-main");
-                main.Add(L(c.Name + (c.IsIntern ? " (estágio)" : string.Empty), "row-title"));
+                main.Add(L($"{c.Name} · {Texts.Role(c.Role)}{(c.IsIntern ? " (estágio)" : string.Empty)}", "row-title"));
                 long total = FinanceSystem.MonthlyCost(cfg, new EmployeeState { MonthlySalaryCents = c.MonthlySalaryCents, IsIntern = c.IsIntern }).Cents;
                 string terms = c.IsIntern
                     ? $"bolsa {Texts.Money(c.MonthlySalaryCents, false)} (custo total {Texts.Money(total, false)}/mês, sem encargos nem rescisão) · rende {Texts.Percent(cfg.InternWorkFactor)} · contrato de {cfg.InternContractDays} dias"
@@ -579,12 +641,28 @@ namespace Game.Bootstrap.Presentation
                 main.Add(L($"Habilidade {c.Skill} · {terms} · sai em {Texts.Days(Math.Max(0, c.ExpiresAtMinutes - s.NowMinutes))}", "row-detail"));
                 row.Add(main);
                 var hire = B($"Contratar ({Texts.Money(cfg.RecruitmentCostCents, false)})", () => _ctl.Run(() => sim.Execute(new HireCandidateCommand(c.Id))), "btn", "small", "primary");
-                hire.SetEnabled(!full && canPay);
-                hire.tooltip = full ? "Escritório lotado: mude para um espaço maior." : canPay ? string.Empty : "Caixa insuficiente.";
+                hire.SetEnabled(!full && canPay && !s.Investor.Austerity);
+                hire.tooltip = s.Investor.Austerity ? "O plano de cortes proíbe contratar neste trimestre." : full ? "Escritório lotado: mude para um espaço maior." : canPay ? string.Empty : "Caixa insuficiente.";
                 row.Add(hire);
                 _panelScroll.Add(row);
             }
             if (full) _panelScroll.Add(L("Escritório lotado: mude para um espaço maior na aba Escritório.", "row-detail", "warn"));
+        }
+
+        /// <summary>Botões de papel de um contratado, abertos pela linha dele no painel Equipe.</summary>
+        private void AddRolePicker(Simulation sim, EmployeeState e)
+        {
+            var row = E("row");
+            row.style.borderBottomWidth = 0;
+            foreach (EmployeeRole r in Enum.GetValues(typeof(EmployeeRole)))
+            {
+                var role = r;
+                var b = B(Texts.Role(role), () => { _roleEditId = 0; _ctl.Run(() => sim.Execute(new SetEmployeeRoleCommand(e.Id, role))); }, "btn", "small");
+                b.EnableInClassList("selected", e.Role == role);
+                row.Add(b);
+            }
+            _panelScroll.Add(row);
+            _panelScroll.Add(L($"{Texts.Role(e.Role)}: {Texts.RoleHelp(e.Role)}. Trocar recomeça a integração ({Texts.Percent(sim.Config.OnboardingStartProductivity)} de rendimento, {sim.Config.OnboardingDays} dias) e não muda o salário.", "row-detail"));
         }
 
         private void BuildOffice(Simulation sim)
@@ -833,11 +911,13 @@ namespace Game.Bootstrap.Presentation
             var s = sim.State;
             var cfg = sim.Config;
             var level = InfrastructureSystem.Level(cfg, s);
-            bool over = s.Clients.Count > level.ClientCapacity;
+            int capacity = InfrastructureSystem.ClientCapacity(cfg, s);
+            bool over = s.Clients.Count > capacity;
             _panelScroll.Add(L("Infraestrutura: " + Texts.Name(level.Id), "section-title"));
-            Kv("Carga", $"{s.Clients.Count} de {level.ClientCapacity} clientes", over ? "bad" : null);
+            Kv("Carga", $"{s.Clients.Count} de {capacity} clientes", over ? "bad" : null);
+            if (capacity > level.ClientCapacity) Kv("Ganho com DevOps", $"+{capacity - level.ClientCapacity} clientes", "good");
             var load = Bar(out var loadFill);
-            SetBar(loadFill, s.Clients.Count / (double)level.ClientCapacity, over ? "bad" : s.Clients.Count > level.ClientCapacity * 0.85 ? "warn" : "progress");
+            SetBar(loadFill, s.Clients.Count / (double)capacity, over ? "bad" : s.Clients.Count > capacity * 0.85 ? "warn" : "progress");
             _panelScroll.Add(load);
             Kv("Custo mensal", Texts.Money(level.MonthlyCostCents, false) + "/mês");
             double incident = InfrastructureSystem.IncidentChance(cfg, s);
@@ -1132,8 +1212,9 @@ namespace Game.Bootstrap.Presentation
         {
             var s = sim.State;
             var cfg = sim.Config;
+            BuildMorale(sim);
             _panelScroll.Add(L("Treinamento", "section-title"));
-            _panelScroll.Add(L($"{Texts.Money(cfg.TrainingCostCents, false)} por curso: +{cfg.TrainingSkillGain} de habilidade. Um curso a cada {cfg.TrainingCooldownDays} dias por pessoa.", "row-detail"));
+            _panelScroll.Add(L($"{Texts.Money(cfg.TrainingCostCents, false)} por curso: +{cfg.TrainingSkillGain} de habilidade. Um curso a cada {cfg.TrainingCooldownDays} dias por pessoa. O salário de mercado sobe junto.", "row-detail"));
             foreach (var emp in s.Employees.OrderBy(e => e.Skill))
             {
                 var e = emp;
@@ -1150,6 +1231,230 @@ namespace Game.Bootstrap.Presentation
                 row.Add(train);
                 _panelScroll.Add(row);
             }
+        }
+
+        /// <summary>Moral de cada contratado com o motivo, reajuste salarial e benefícios.</summary>
+        private void BuildMorale(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
+            _panelScroll.Add(L("Moral", "section-title"));
+            _panelScroll.Add(L($"A moral anda {cfg.MoraleChangePerDay:0} ponto por dia até o alvo. Em {cfg.MoraleBase:0} o rendimento é normal; vai de {Texts.Percent(cfg.MoraleMinProductivity)} em 0 a {Texts.Percent(cfg.MoraleMaxProductivity)} em 100. Abaixo de {cfg.MoraleRiskThreshold:0}, a pessoa pode pedir demissão.", "row-detail"));
+            double load = Workload.Load(cfg, s, sim.Now);
+            var hired = s.Employees.Where(e => !e.IsFounder).OrderBy(e => e.Morale).ToList();
+            if (hired.Count > 0)
+            {
+                int climate = People.ClimateReputation(cfg, s);
+                Kv("Moral média da equipe", $"{People.AverageMorale(s):0}", climate > 0 ? "good" : climate < 0 ? "bad" : null);
+                _panelScroll.Add(L(hired.Count < cfg.ClimateMinTeam
+                    ? $"Com {cfg.ClimateMinTeam} contratados ou mais, o clima passa a mexer na reputação."
+                    : $"Clima: {(climate == 0 ? "sem efeito na" : Signed(climate) + " de")} reputação na virada do mês. Média de {cfg.ClimateGoodMorale:0} ou mais dá +{cfg.ClimateReputationPerMonth}; abaixo de {cfg.ClimateBadMorale:0} tira {cfg.ClimateReputationPerMonth}. Cada pedido de demissão custa {cfg.ReputationLossPerResignation} de reputação.", "row-detail"));
+            }
+            if (hired.Count == 0) _panelScroll.Add(L("Ninguém contratado ainda.", "row-detail"));
+            foreach (var emp in hired)
+            {
+                var e = emp;
+                var target = People.Morale(cfg, s, e, load);
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L($"{e.Name} · {Texts.Role(e.Role)}", "row-title"));
+                string cls = e.Morale < cfg.MoraleRiskThreshold ? "bad" : Math.Min(e.Morale, target.Target) < cfg.ClimateBadMorale ? "warn" : "good";
+                main.Add(L($"Moral {e.Morale:0} → {target.Target:0}", "row-detail", cls));
+                var why = new List<string> { $"base {target.Base:0}" };
+                if (Math.Abs(target.Salary) >= 0.5) why.Add($"salário {Signed(target.Salary)}");
+                if (target.Benefits > 0) why.Add($"benefícios {Signed(target.Benefits)}");
+                if (target.Overload <= -0.5) why.Add($"sobrecarga {Signed(target.Overload)}");
+                double risk = People.MonthlyResignChance(cfg, e);
+                if (risk > 0) why.Add($"risco de sair {Texts.Percent(risk)}/mês");
+                main.Add(L(string.Join(" · ", why), "row-detail"));
+                row.Add(main);
+                long raise = e.IsIntern ? 0 : People.MarketSalaryCents(cfg, e.Skill, e.Role) - e.MonthlySalaryCents;
+                if (raise > 0)
+                {
+                    var adjust = B($"Reajustar (+{Texts.Money(raise, false)}/mês)", () => _ctl.Run(() => sim.Execute(new AdjustSalaryCommand(e.Id))), "btn", "small");
+                    adjust.tooltip = "Leva o salário ao valor de mercado para a habilidade e o papel. Encargos à parte.";
+                    row.Add(adjust);
+                }
+                _panelScroll.Add(row);
+            }
+
+            _panelScroll.Add(L("Benefícios", "section-title"));
+            _panelScroll.Add(L($"Valem para todos os contratados e são cobrados por dia de uso, no fechamento do mês. Cortar um benefício tira {cfg.BenefitCutMoralePenalty:0} pontos de moral de cada um na hora.", "row-detail"));
+            foreach (var benefit in cfg.Benefits)
+            {
+                var b = benefit;
+                bool on = s.Benefits.Contains(b.Id);
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L(Texts.Name(b.Id), "row-title"));
+                string energy = b.EnergyDrainFactor < 1 ? $" · cansa {Texts.Percent(1 - b.EnergyDrainFactor)} menos" : string.Empty;
+                main.Add(L($"+{b.MoraleBonus:0} de moral{energy} · {Texts.Money(b.MonthlyCostPerPersonCents, false)}/mês por pessoa", "row-detail"));
+                main.Add(L($"{(on ? "Ativo" : "Custaria")}: {Texts.Money(b.MonthlyCostPerPersonCents * hired.Count, false)}/mês com a equipe atual", "row-detail", on ? "good" : null));
+                row.Add(main);
+                row.Add(on
+                    ? B("Cortar", () => _ctl.Run(() => sim.Execute(new SetBenefitCommand(b.Id, false))), "btn", "small")
+                    : B("Oferecer", () => _ctl.Run(() => sim.Execute(new SetBenefitCommand(b.Id, true))), "btn", "small", "primary"));
+                _panelScroll.Add(row);
+            }
+        }
+
+        private static string Signed(double value) => (value >= 0 ? "+" : "-") + Math.Abs(value).ToString("0");
+
+        private void BuildGoals(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
+            _panelTitle.text = "Metas";
+            _panelSubtitle.text = "As metas da fase dão reputação e não bloqueiam nada. O investidor é opcional: traz dinheiro, leva parte do lucro e cobra resultado a cada trimestre.";
+
+            if (Investors.IsActive(s)) BuildInvestorGoal(sim);
+            for (int i = Math.Min(s.OfficeTier, cfg.Stages.Count - 1); i >= 0; i--) BuildStage(sim, i, open: true);
+            if (s.OfficeTier + 1 < cfg.Stages.Count) BuildStage(sim, s.OfficeTier + 1, open: false);
+            BuildInvestorOffers(sim);
+        }
+
+        private void BuildStage(Simulation sim, int index, bool open)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
+            var stage = cfg.Stages[index];
+            int done = stage.Goals.Count(g => CompanyGoals.IsDone(s, g));
+            string state = !open ? "próxima fase, conta depois da mudança" : done == stage.Goals.Count ? "completa" : $"{done} de {stage.Goals.Count}";
+            _panelScroll.Add(L($"Fase {Texts.Name(stage.Id)} · {state}", "section-title"));
+            // Fase já completa ocupa só o título.
+            if (open && done == stage.Goals.Count) return;
+            if (open) _panelScroll.Add(L($"Reputação +{cfg.ReputationPerGoal} por meta e +{cfg.ReputationPerStage} pela fase completa.", "row-detail"));
+            foreach (var g in stage.Goals)
+            {
+                var goal = g;
+                if (CompanyGoals.IsDone(s, goal))
+                {
+                    Kv(Texts.Name(goal.Id), "cumprida", "good");
+                    continue;
+                }
+                KvLive(Texts.Name(goal.Id), () => (GoalProgress(goal, CompanyGoals.Current(cfg, s, goal.Metric)), null));
+                if (!open) continue;
+                var bar = Bar(out var fill);
+                void Refresh() => SetBar(fill, CompanyGoals.Current(cfg, s, goal.Metric) / goal.Target, "progress");
+                Refresh();
+                _refreshers.Add(Refresh);
+                _panelScroll.Add(bar);
+            }
+        }
+
+        private static string GoalProgress(GoalDefinition goal, double current)
+        {
+            switch (goal.Metric)
+            {
+                case GoalMetric.ProductLaunched: return "em desenvolvimento";
+                case GoalMetric.MonthlyRevenueCents: return $"{Texts.Money((long)current, false)} de {Texts.Money((long)goal.Target, false)}";
+                default: return $"{Math.Floor(current):0} de {goal.Target:0}";
+            }
+        }
+
+        private void BuildInvestorGoal(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
+            var inv = s.Investor;
+            _panelScroll.Add(L($"Meta do investidor até {Texts.Date(new GameTime(inv.GoalEndsAtMinutes))}", "section-title"));
+            if (inv.Austerity)
+            {
+                _panelScroll.Add(L("Plano de cortes: sem contratar nem anunciar neste trimestre. Basta fechar o trimestre sem prejuízo projetado.", "row-detail", "warn"));
+                KvLive("Resultado mensal projetado", () =>
+                {
+                    long result = Investors.ProjectedMonthlyResultCents(cfg, s);
+                    return (Texts.Money(result, false), result >= 0 ? "good" : "bad");
+                });
+            }
+            else
+            {
+                KvLive("Receita recorrente", () => ($"{Texts.Money(Investors.MonthlyRevenueCents(s), false)} de {Texts.Money(inv.GoalRevenueCents, false)}", Investors.RevenueGoalMet(s) ? "good" : "warn"));
+                var bar = Bar(out var fill);
+                void Refresh() => SetBar(fill, Investors.MonthlyRevenueCents(s) / (double)Math.Max(1, inv.GoalRevenueCents), "progress");
+                Refresh();
+                _refreshers.Add(Refresh);
+                _panelScroll.Add(bar);
+                KvLive("Satisfação média", () => ($"{Math.Floor(Investors.AverageSatisfaction(s)):0} (mínimo {cfg.InvestorMinSatisfaction:0})", Investors.SatisfactionGoalMet(cfg, s) ? "good" : "warn"));
+            }
+            KvLive("Prazo", () => (Texts.Days(Math.Max(0, inv.GoalEndsAtMinutes - s.NowMinutes)), null));
+
+            int left = cfg.InvestorMissesToOust - inv.Pressure;
+            Kv("Pressão", inv.Pressure == 0 ? "nenhuma" : $"{inv.Pressure} de {cfg.InvestorMissesToOust}", inv.Pressure == 0 ? "good" : left == 1 ? "bad" : "warn");
+            _panelScroll.Add(L(left == 1
+                ? "Se a próxima meta falhar, você perde o comando e o jogo acaba. Cumprir a meta cheia zera a pressão; o plano de cortes baixa um degrau."
+                : $"Metas descumpridas em seguida: 1 = aviso, {cfg.InvestorMissesToOust - 1} = exigência, {cfg.InvestorMissesToOust} = você perde o comando. Faltam {left}.", "row-detail", left == 1 ? "bad" : "muted"));
+
+            if (Investors.AwaitsResponse(s))
+            {
+                KvLive("Prazo para responder", () => (Texts.Days(Math.Max(0, inv.ResponseUntilMinutes - s.NowMinutes)), "bad"));
+                _panelScroll.Add(L("Plano de cortes: sem contratar nem anunciar até o fim do trimestre, e basta não ter prejuízo. Meta cheia: sem restrições, com a cobrança de sempre. Sem resposta, vale a meta cheia.", "row-detail"));
+                _panelScroll.Add(B("Plano de cortes", () => _ctl.Run(() => sim.Execute(new RespondToInvestorCommand(true))), "btn", "menu-btn", "primary"));
+                _panelScroll.Add(B("Manter a meta cheia", () => _ctl.Run(() => sim.Execute(new RespondToInvestorCommand(false))), "btn", "menu-btn"));
+            }
+        }
+
+        private void BuildInvestorOffers(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
+            var inv = s.Investor;
+            if (Investors.IsActive(s))
+            {
+                _panelScroll.Add(L("Participação do investidor", "section-title"));
+                Kv("Fatia da empresa", Texts.Percent(inv.Equity));
+                Kv("Investido", Texts.Money(inv.InvestedCents, false));
+                KvLive("Lucro já distribuído", () => (Texts.Money(inv.DistributedCents, false), null));
+                KvLive("Preço da recompra", () => (Texts.Money(Investors.BuybackCents(cfg, s), false), null));
+                _panelScroll.Add(L($"A recompra custa a fatia × {cfg.InvestorValuationMultiple:0} meses de receita, no mínimo {Texts.Percent(cfg.InvestorMinBuybackMultiple)} do investido. Acabam as metas e a divisão do lucro.", "row-detail"));
+                InvestorButton("recompra", "Recomprar tudo", CanAfford(sim, Investors.BuybackCents(cfg, s)), () => sim.Execute(new BuyOutInvestorCommand()), _panelScroll);
+            }
+
+            _panelScroll.Add(L("Rodadas de investimento", "section-title"));
+            foreach (var round in cfg.InvestorRounds)
+            {
+                var rd = round;
+                string block = Investors.BlockReason(s, rd);
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L($"{Texts.Name(rd.Id)} · {Texts.Percent(rd.Equity)} da empresa", "row-title"));
+                if (block == "investor.round_taken") main.Add(L("Já usada nesta partida.", "row-detail"));
+                else
+                {
+                    var offer = L(string.Empty, "row-detail");
+                    void Refresh() => offer.text = $"{Texts.Money(Investors.OfferCents(rd, s), false)} em caixa hoje · leva {Texts.Percent(rd.Equity)} do lucro mensal e cobra crescimento de até {Texts.Percent(rd.QuarterlyGrowth)} por trimestre (menos quanto maior a empresa) com satisfação de {cfg.InvestorMinSatisfaction:0}";
+                    Refresh();
+                    _refreshers.Add(Refresh);
+                    main.Add(offer);
+                    var needs = new List<string> { $"{rd.RequiredClients} clientes" };
+                    if (rd.RequiredRevenueCents > 0) needs.Add($"{Texts.Money(rd.RequiredRevenueCents, false)} de receita mensal");
+                    if (rd.RequiredReputation > 0) needs.Add($"reputação {rd.RequiredReputation}");
+                    if (block != null) main.Add(L(block == "investor.under_pressure" ? "Indisponível com metas descumpridas." : "Exige produto lançado, " + string.Join(", ", needs) + ".", "row-detail", "warn"));
+                }
+                row.Add(main);
+                if (block == null) InvestorButton(rd.Id, "Aceitar", true, () => sim.Execute(new AcceptInvestmentCommand(rd.Id)), row);
+                _panelScroll.Add(row);
+            }
+        }
+
+        /// <summary>Ação irreversível: o primeiro clique pede confirmação.</summary>
+        private void InvestorButton(string id, string text, bool enabled, Func<CommandResult> command, VisualElement parent)
+        {
+            bool pending = _pendingInvestor == id;
+            var button = B(pending ? "Confirmar" : text, () =>
+            {
+                if (!pending)
+                {
+                    _pendingInvestor = id;
+                    _nextTick = 0f;
+                    return;
+                }
+                _pendingInvestor = null;
+                _ctl.Run(command);
+                _nextTick = 0f;
+            }, "btn", "small", pending ? "danger" : "primary");
+            button.SetEnabled(enabled);
+            parent.Add(button);
         }
 
         private void BuildFinance(Simulation sim)
@@ -1169,6 +1474,8 @@ namespace Game.Bootstrap.Presentation
             Kv("Aluguel", "-" + Texts.Money(tier.MonthlyRentCents));
             Kv("Infraestrutura", "-" + Texts.Money(InfrastructureSystem.Level(cfg, s).MonthlyCostCents));
             Kv("Folha (salários, encargos, estrutura)", "-" + Texts.Money(payroll));
+            long benefits = People.MonthlyBenefitsCents(cfg, s);
+            if (benefits > 0) Kv("Benefícios", "-" + Texts.Money(benefits));
             long tools = Operations.Effects(cfg, s).MonthlyCostCents;
             if (tools > 0) Kv("Ferramentas dos projetos", "-" + Texts.Money(tools));
             long marketing = Commercial.MonthlyMarketingCents(cfg, s);
@@ -1177,12 +1484,15 @@ namespace Game.Bootstrap.Presentation
             if (s.LoanInstallmentsLeft > 0) Kv("Parcela do empréstimo", "-" + Texts.Money(s.LoanInstallmentCents));
             KvLive("Resultado projetado", () =>
             {
-                long r = Mrr(s) - FinanceSystem.ProjectedMonthlyCosts(cfg, s).Cents;
+                long r = Investors.ProjectedMonthlyResultCents(cfg, s);
                 return (Texts.Money(r), r < 0 ? "bad" : "good");
             });
+            if (Investors.IsActive(s))
+                KvLive($"Parte do investidor ({Texts.Percent(s.Investor.Equity)} do lucro)", () =>
+                    (Texts.Money(-Investors.DistributionCents(s, Investors.ProjectedMonthlyResultCents(cfg, s), s.CashCents)), null));
             KvLive("Fôlego de caixa", () =>
             {
-                long r = Mrr(s) - FinanceSystem.ProjectedMonthlyCosts(cfg, s).Cents;
+                long r = Investors.ProjectedMonthlyResultCents(cfg, s);
                 if (r >= 0) return ("o mês se paga", "good");
                 return s.CashCents > 0 ? ($"{s.CashCents / Math.Max(1, -r)} mês(es)", "warn") : ("sem caixa", "bad");
             });
@@ -1280,8 +1590,10 @@ namespace Game.Bootstrap.Presentation
             var overlay = E("overlay");
             var card = E("menu-card");
             overlay.Add(card);
-            card.Add(L("Falência", "menu-title"));
-            card.Add(L($"{s.CompanyName} encerrou as atividades em {Texts.Date(new GameTime(s.NowMinutes))}, com {s.Clients.Count} clientes e {s.Employees.Count} pessoas na equipe.", "menu-subtitle"));
+            card.Add(L(s.IsFounderOusted ? "Comando perdido" : "Falência", "menu-title"));
+            if (s.IsFounderOusted)
+                card.Add(L($"Depois de {s.Investor.Pressure} metas trimestrais descumpridas, o investidor trocou a diretoria.", "menu-subtitle"));
+            card.Add(L($"{s.CompanyName} {(s.IsFounderOusted ? "segue sem você desde" : "encerrou as atividades em")} {Texts.Date(new GameTime(s.NowMinutes))}, com {s.Clients.Count} clientes e {s.Employees.Count} pessoas na equipe.", "menu-subtitle"));
             var load = B("Carregar último save", () => _ctl.ContinueGame(), "btn", "primary", "menu-btn");
             load.SetEnabled(canLoad);
             card.Add(load);

@@ -57,15 +57,17 @@ Game.PlayMode.Tests ──► todos           (PlayMode)
 vigência e atraso) → `BacklogGenerationSystem` (bugs diários e pedidos mensais de clientes) →
 `ClientSystem` (aquisição por canal, segmento e plano; módulos adicionais; feiras; custo diário de anúncios e parceria) → `InfrastructureSystem`
 (incidentes quando a carteira passa da capacidade) → `RecruitmentSystem` (candidatos: renovação às segundas,
-expiração diária) → `CustomerSuccessSystem` (satisfação diária e churn no 1º minuto do mês) → `FinanceSystem`
-(fechamento: impostos, aluguel, infraestrutura e folha com encargos). O churn roda antes do fechamento, então quem cancela não paga o mês.
+expiração diária) → `MoraleSystem` (clima na virada do mês, moral diária e pedidos de demissão) → `CustomerSuccessSystem` (satisfação diária e churn no 1º minuto do mês) → `FinanceSystem` → `InvestorSystem` (meta na virada do trimestre, depois do fechamento) → `CompanyGoalSystem` (metas por fase, 1× por dia)
+(fechamento: impostos, aluguel, infraestrutura, benefícios e folha com encargos). O churn roda antes do fechamento, então quem cancela não paga o mês.
 Desde 2026-12-20 há chamados de suporte por cliente, com SLA (`BacklogGenerationSystem` abre, `WorkSystem`
 resolve, `CustomerSuccessSystem` penaliza o atraso). Comandos do jogador (`HireCandidateCommand`,
 `FireEmployeeCommand`, `UpgradeOfficeCommand`, `SetTaskPriorityCommand`, `StartProductLineCommand`,
-`SetAdBudgetCommand`, `SetAccountantPartnershipCommand`, `RegisterFairCommand`, `SetPlanOfferedCommand`, `TrainEmployeeCommand`, `UpgradeInfraCommand`) rodam fora do tick e publicam
+`SetAdBudgetCommand`, `SetAccountantPartnershipCommand`, `RegisterFairCommand`, `SetPlanOfferedCommand`, `TrainEmployeeCommand`, `UpgradeInfraCommand`,
+`SetEmployeeRoleCommand`, `AdjustSalaryCommand`, `SetBenefitCommand`) rodam fora do tick e publicam
 seus eventos na hora (`Simulation.PublishNow`).
 As regras comerciais ficam em `Commercial` (funções puras sobre o estado: origens de interessados, conversão por plano, CAC,
 datas de feira). A interface e a simulação usam as mesmas funções, então a estimativa mostrada é a que os sorteios seguem.
+As regras de papéis, moral, salário de mercado e benefícios ficam em `People`, também em funções puras usadas pela interface.
 Linhas de produto não têm estado próprio: a linha está lançada quando seu Id está em `Product.Features` e em
 desenvolvimento enquanto existir a tarefa aberta de mesmo `DefinitionId` (`ProductLines`). Assim a tarefa
 reaproveita o fluxo normal de trabalho e lançamento, e o save só guarda os módulos contratados por cliente.
@@ -90,6 +92,8 @@ O núcleo simula o progresso mesmo sem a apresentação. A posição 3D é cosm�
 | `CameraRig` | Visão de deus com pan, giro em passos de 45° e zoom |
 | `PlayTestRunner` | `--play-test`: joga pela mesma API dos botões, captura telas e reprova se houver erro no log |
 
+A fonte da interface é a Inter, em `Resources/UI/Fonts`, gerada por `Editor/Bootstrap/FontSetup.cs` e aplicada em `Game.uss`.
+
 Os painéis só são reconstruídos quando muda a "chave de estrutura" (ids, prioridades, responsáveis); fora isso,
 barras e textos são atualizados no lugar, para não destruir um botão no meio de um clique. A camada 1 (Utility AI)
 ainda não existe: o avatar só reflete o estado do núcleo.
@@ -98,13 +102,13 @@ ainda não existe: o avatar só reflete o estado do núcleo.
 
 - Arquivo JSON (System.Text.Json se estiver disponível no runtime da Unity; senão, `Newtonsoft.Json` via pacote oficial `com.unity.nuget.newtonsoft-json`) com `schemaVersion`.
 - Migrações encadeadas `v1 → v2 → …`, testadas com saves de fixture. Ficam em
-  `Infrastructure/Save/SaveMigrations.cs` e são registradas por padrão no `JsonSaveSerializer`. Esquema atual: **v7**
+  `Infrastructure/Save/SaveMigrations.cs` e são registradas por padrão no `JsonSaveSerializer`. Esquema atual: **v9**
   (v1→v2 acrescenta satisfação de clientes, prioridade e origem das tarefas, Notas Técnicas, agenda do fisco e
   contador de churn; v2→v3 acrescenta nível de escritório, candidatos, data de contratação, cliente do chamado e
   data de conclusão das tarefas; v3→v4 acrescenta nível de infraestrutura, campanha de marketing, último
   treinamento e módulos contratados por cliente; v4→v5 acrescenta foco do fundador, limite de vendas e fila de
   espera, empréstimo, estagiário com fim de contrato e prazo de entrega da tarefa terceirizada; v5→v6 acrescenta projetos de operação concluídos e o relatório de retorno; v6→v7 acrescenta segmento, plano e canal
-  por cliente, planos à venda, canais com gasto e resultado, feiras e fila de espera detalhada, e troca a campanha única em andamento pelos contatos de uma feira até a mesma data). Uma migração publicada nunca é alterada: cria-se a próxima.
+  por cliente, planos à venda, canais com gasto e resultado, feiras e fila de espera detalhada, e troca a campanha única em andamento pelos contatos de uma feira até a mesma data; v7→v8 acrescenta papel e moral dos funcionários, papel dos candidatos e benefícios; v8→v9 acrescenta investidor, perda do comando e metas por fase cumpridas). Uma migração publicada nunca é alterada: cria-se a próxima.
 - Slot único `slot1`, com salvamento automático a cada fechamento de mês e ao fechar o jogo. O teste automatizado
   da interface usa o slot `playtest`.
 - Escrita atômica: grava `arquivo.tmp`, valida e renomeia. Mantém um `.bak` do save anterior.

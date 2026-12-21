@@ -31,6 +31,10 @@ namespace Game.Core.Systems
         public static InfraLevelDefinition Level(SimulationConfig config, GameState state) =>
             config.InfraLevels[Math.Max(0, Math.Min(config.InfraLevels.Count - 1, state.InfraLevel))];
 
+        /// <summary>Clientes que a infraestrutura aguenta: o nível contratado mais o ganho de quem é DevOps.</summary>
+        public static int ClientCapacity(SimulationConfig config, GameState state) =>
+            (int)Math.Floor(Level(config, state).ClientCapacity * (1.0 + People.InfraCapacityBonus(config, state)));
+
         /// <summary>Chance diária de incidente com a carteira atual, já com o monitoramento (0 dentro da capacidade).</summary>
         public static double IncidentChance(SimulationConfig config, GameState state) =>
             RawIncidentChance(config, state) * Operations.Effects(config, state).IncidentChanceFactor;
@@ -38,7 +42,7 @@ namespace Game.Core.Systems
         /// <summary>Chance diária de incidente sem os projetos de operação.</summary>
         public static double RawIncidentChance(SimulationConfig config, GameState state)
         {
-            int capacity = Level(config, state).ClientCapacity;
+            int capacity = ClientCapacity(config, state);
             int clients = state.Clients.Count;
             if (clients <= capacity) return 0.0;
             double overload = (clients - capacity) / (double)capacity;
@@ -64,7 +68,7 @@ namespace Game.Core.Systems
                 client.Satisfaction = Math.Max(0.0, client.Satisfaction - penalty);
             var task = Backlog.Add(_state, _bus, context.Now, IncidentId, TaskKind.Bug,
                 _rng.NextInt(_config.InfraIncidentMinEffort, _config.InfraIncidentMaxEffort + 1));
-            _bus.Publish(new InfraIncident(context.Now, task.Id, _state.Clients.Count, Level(_config, _state).ClientCapacity));
+            _bus.Publish(new InfraIncident(context.Now, task.Id, _state.Clients.Count, ClientCapacity(_config, _state)));
         }
     }
 }

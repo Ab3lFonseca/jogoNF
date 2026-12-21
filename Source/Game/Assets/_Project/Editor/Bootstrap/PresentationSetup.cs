@@ -289,6 +289,7 @@ namespace Game.EditorTools
 
         private static void BuildUiAssets()
         {
+            FontSetup.Build();
             // Tema = tema padrão de runtime (fontes e controles internos) + Game.uss, que sobrescreve o visual.
             string themePath = UiRoot + "/GameTheme.tss";
             File.WriteAllText(Path.GetFullPath(themePath), "@import url(\"unity-theme://default\");\n");

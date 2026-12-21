@@ -20,8 +20,10 @@ namespace Game.Core.Save
         /// v6 = projetos internos de operação concluídos e relatório de retorno.
         /// v7 = segmento, plano e canal por cliente, planos oferecidos, canais com custo e retorno, feiras e fila de
         /// espera detalhada (sai a campanha de marketing única da v4).
+        /// v8 = papel, moral e última troca de papel dos funcionários, papel dos candidatos e benefícios.
+        /// v9 = investidor com metas trimestrais, perda do comando e metas por fase cumpridas.
         /// </summary>
-        public const int CurrentSchemaVersion = 7;
+        public const int CurrentSchemaVersion = 9;
 
         public int SchemaVersion = CurrentSchemaVersion;
         /// <summary>Versão do jogo que gravou o arquivo (diagnóstico; não usada para compatibilidade).</summary>

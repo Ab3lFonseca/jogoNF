@@ -23,7 +23,7 @@ namespace Game.Core
 
         public EventBus Events { get; }
         public GameTime Now => new GameTime(_state.NowMinutes);
-        public bool IsGameOver => _state.IsBankrupt;
+        public bool IsGameOver => _state.IsBankrupt || _state.IsFounderOusted;
 
         public Simulation(GameState state, SimulationConfig config, ISimulationLogger logger = null)
         {
@@ -39,7 +39,7 @@ namespace Game.Core
 
             // A ordem é parte do contrato (e do determinismo):
             // relatório de operação → trabalho → fisco → geração de backlog → aquisição → infraestrutura → recrutamento →
-            // satisfação/churn → financeiro. O churn roda antes do fechamento para que quem cancela não pague o mês.
+            // moral e demissões → satisfação/churn → financeiro → investidor → metas por fase. O churn roda antes do fechamento para que quem cancela não pague o mês.
             _systems = new List<ISimulationSystem>
             {
                 new OperationsSystem(_state),
@@ -49,20 +49,23 @@ namespace Game.Core
                 new ClientSystem(_state, _config, Events, _rng),
                 new InfrastructureSystem(_state, _config, Events, _rng),
                 new RecruitmentSystem(_state, _config, Events, _rng),
+                new MoraleSystem(_state, _config, Events, _rng, _logger),
                 new CustomerSuccessSystem(_state, _config, Events, _rng, _logger),
                 new FinanceSystem(_state, _config, Events, _logger),
+                new InvestorSystem(_state, _config, Events, _logger),
+                new CompanyGoalSystem(_state, _config, Events),
             };
         }
 
         /// <summary>
-        /// Avança a simulação minuto a minuto. Para antes do fim se houver falência.
+        /// Avança a simulação minuto a minuto. Para antes do fim se o jogo acabar (falência ou perda do comando).
         /// </summary>
         /// <returns>Minutos efetivamente simulados.</returns>
         public long Advance(long minutes)
         {
             if (minutes < 0) throw new ArgumentOutOfRangeException(nameof(minutes));
             long simulated = 0;
-            for (; simulated < minutes && !_state.IsBankrupt; simulated++)
+            for (; simulated < minutes && !IsGameOver; simulated++)
             {
                 _state.NowMinutes++;
                 var context = new TickContext(new GameTime(_state.NowMinutes));
@@ -79,7 +82,7 @@ namespace Game.Core
         public CommandResult Execute(AssignTaskCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
 
             var task = _state.Tasks.Find(t => t.Id == command.TaskId);
             if (task == null) return CommandResult.Fail("task.not_found", $"Tarefa {command.TaskId}");
@@ -87,6 +90,7 @@ namespace Game.Core
 
             var employee = _state.Employees.Find(e => e.Id == command.EmployeeId);
             if (employee == null) return CommandResult.Fail("employee.not_found", $"Funcionário {command.EmployeeId}");
+            if (!employee.IsFounder && employee.Role == EmployeeRole.Sales) return CommandResult.Fail("employee.role_no_tasks");
 
             if (task.AssigneeId != 0 && task.AssigneeId != employee.Id)
             {
@@ -104,7 +108,7 @@ namespace Game.Core
         public CommandResult Execute(SetTaskPriorityCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             if (command.Priority < SetTaskPriorityCommand.MinPriority || command.Priority > SetTaskPriorityCommand.MaxPriority)
                 return CommandResult.Fail("task.invalid_priority", $"Prioridade {command.Priority}");
 
@@ -120,10 +124,11 @@ namespace Game.Core
         public CommandResult Execute(HireCandidateCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
 
             var candidate = _state.Candidates.Find(c => c.Id == command.CandidateId);
             if (candidate == null) return CommandResult.Fail("candidate.not_found", $"Candidato {command.CandidateId}");
+            if (_state.Investor.Austerity) return CommandResult.Fail("investor.austerity");
             if (_state.Employees.Count >= OfficeCapacity) return CommandResult.Fail("office.full", $"Capacidade {OfficeCapacity}");
             if (_state.CashCents < _config.RecruitmentCostCents) return CommandResult.Fail("cash.insufficient");
 
@@ -138,6 +143,9 @@ namespace Game.Core
                 MonthlySalaryCents = candidate.MonthlySalaryCents,
                 HiredAtMinutes = _state.NowMinutes,
                 IsIntern = candidate.IsIntern,
+                Role = candidate.Role,
+                RoleSinceMinutes = _state.NowMinutes,
+                Morale = _config.MoraleAtHiring,
                 ContractEndsAtMinutes = candidate.IsIntern ? _state.NowMinutes + (long)_config.InternContractDays * GameTime.MinutesPerDay : 0,
             };
             _state.Employees.Add(employee);
@@ -150,7 +158,7 @@ namespace Game.Core
         public CommandResult Execute(FireEmployeeCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
 
             var employee = _state.Employees.Find(e => e.Id == command.EmployeeId);
             if (employee == null) return CommandResult.Fail("employee.not_found", $"Funcionário {command.EmployeeId}");
@@ -167,11 +175,65 @@ namespace Game.Core
             return CommandResult.Ok();
         }
 
+        /// <summary>Troca o papel de um contratado. A integração recomeça; o salário não muda, mas o de mercado sim.</summary>
+        public CommandResult Execute(SetEmployeeRoleCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (IsGameOver) return CommandResult.Fail("game.over");
+            if (!Enum.IsDefined(typeof(EmployeeRole), command.Role)) return CommandResult.Fail("role.invalid", command.Role.ToString());
+            var employee = _state.Employees.Find(e => e.Id == command.EmployeeId);
+            if (employee == null) return CommandResult.Fail("employee.not_found", $"Funcionário {command.EmployeeId}");
+            if (employee.IsFounder) return CommandResult.Fail("employee.founder_has_no_role");
+            if (employee.Role == command.Role) return CommandResult.Ok();
+
+            Staff.ReleaseTasks(_state, employee.Id);
+            employee.Role = command.Role;
+            employee.RoleSinceMinutes = _state.NowMinutes;
+            PublishNow(new EmployeeRoleChanged(Now, employee.Id, employee.Name, employee.Role));
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Sobe o salário de um contratado até o de mercado para a habilidade e o papel atuais.</summary>
+        public CommandResult Execute(AdjustSalaryCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (IsGameOver) return CommandResult.Fail("game.over");
+            var employee = _state.Employees.Find(e => e.Id == command.EmployeeId);
+            if (employee == null) return CommandResult.Fail("employee.not_found", $"Funcionário {command.EmployeeId}");
+            if (employee.IsFounder || employee.IsIntern) return CommandResult.Fail("salary.not_adjustable");
+            long market = People.MarketSalaryCents(_config, employee.Skill, employee.Role);
+            if (employee.MonthlySalaryCents >= market) return CommandResult.Fail("salary.at_market");
+
+            employee.MonthlySalaryCents = market;
+            PublishNow(new SalaryAdjusted(Now, employee.Id, employee.Name, new Money(market)));
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Liga ou corta um benefício para todos os contratados. Cortar derruba a moral na hora.</summary>
+        public CommandResult Execute(SetBenefitCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (IsGameOver) return CommandResult.Fail("game.over");
+            if (!_config.Benefits.Exists(b => b.Id == command.BenefitId)) return CommandResult.Fail("benefit.unknown", command.BenefitId);
+            if (_state.Benefits.Contains(command.BenefitId) == command.Enabled) return CommandResult.Ok();
+
+            if (command.Enabled) _state.Benefits.Add(command.BenefitId);
+            else
+            {
+                _state.Benefits.Remove(command.BenefitId);
+                foreach (var e in _state.Employees)
+                    if (!e.IsFounder) e.Morale = Math.Max(0.0, e.Morale - _config.BenefitCutMoralePenalty);
+            }
+            PublishNow(new BenefitChanged(Now, command.BenefitId, command.Enabled));
+            _logger.Info($"[RH] Benefício {command.BenefitId} {(command.Enabled ? "ligado" : "cortado")}.");
+            return CommandResult.Ok();
+        }
+
         /// <summary>Muda para o próximo nível de escritório (mais capacidade, aluguel maior).</summary>
         public CommandResult Execute(UpgradeOfficeCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             int next = _state.OfficeTier + 1;
             if (next >= _config.OfficeTiers.Count) return CommandResult.Fail("office.max_tier");
             var tier = _config.OfficeTiers[next];
@@ -188,7 +250,7 @@ namespace Game.Core
         public CommandResult Execute(StartProductLineCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             var line = ProductLines.Find(_config, command.LineId);
             string reason = ProductLines.BlockReason(_config, _state, line);
             if (reason != null) return CommandResult.Fail(reason, command.LineId);
@@ -205,7 +267,7 @@ namespace Game.Core
         public CommandResult Execute(StartOperationProjectCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             var project = Operations.Find(_config, command.ProjectId);
             string reason = Operations.BlockReason(_config, _state, project);
             if (reason != null) return CommandResult.Fail(reason, command.ProjectId);
@@ -222,8 +284,9 @@ namespace Game.Core
         public CommandResult Execute(SetAdBudgetCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             if (command.Level < 0 || command.Level >= _config.AdMonthlyBudgetsCents.Count) return CommandResult.Fail("ads.invalid_level", $"Nível {command.Level}");
+            if (command.Level > 0 && _state.Investor.Austerity) return CommandResult.Fail("investor.austerity");
             if (command.Level > 0 && !_state.Product.IsMarketReady) return CommandResult.Fail("product.not_ready");
             if (_state.AdBudgetLevel == command.Level) return CommandResult.Ok();
             _state.AdBudgetLevel = command.Level;
@@ -235,7 +298,8 @@ namespace Game.Core
         public CommandResult Execute(SetAccountantPartnershipCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
+            if (command.Active && _state.Investor.Austerity) return CommandResult.Fail("investor.austerity");
             if (command.Active && !_state.Product.IsMarketReady) return CommandResult.Fail("product.not_ready");
             if (_state.AccountantPartnership == command.Active) return CommandResult.Ok();
             _state.AccountantPartnership = command.Active;
@@ -247,8 +311,9 @@ namespace Game.Core
         public CommandResult Execute(RegisterFairCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             var fair = Commercial.FindFair(_config, command.FairId);
+            if (_state.Investor.Austerity) return CommandResult.Fail("investor.austerity");
             string reason = Commercial.FairBlockReason(_config, _state, fair, Now);
             if (reason != null) return CommandResult.Fail(reason, command.FairId);
 
@@ -270,7 +335,7 @@ namespace Game.Core
         public CommandResult Execute(SetPlanOfferedCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             string reason = Commercial.PlanBlockReason(_config, _state, command.PlanId, command.Offered);
             if (reason != null) return CommandResult.Fail(reason, command.PlanId);
             if (_state.OfferedPlans.Contains(command.PlanId) == command.Offered) return CommandResult.Ok();
@@ -285,7 +350,7 @@ namespace Game.Core
         public CommandResult Execute(TrainEmployeeCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             var employee = _state.Employees.Find(e => e.Id == command.EmployeeId);
             if (employee == null) return CommandResult.Fail("employee.not_found", $"Funcionário {command.EmployeeId}");
             if (employee.Skill >= 100) return CommandResult.Fail("employee.max_skill");
@@ -308,7 +373,7 @@ namespace Game.Core
         public CommandResult Execute(UpgradeInfraCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             int next = _state.InfraLevel + 1;
             if (next >= _config.InfraLevels.Count) return CommandResult.Fail("infra.max_level");
             var level = _config.InfraLevels[next];
@@ -325,7 +390,7 @@ namespace Game.Core
         public CommandResult Execute(SetFounderFocusCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             if (!Enum.IsDefined(typeof(FounderFocus), command.Focus)) return CommandResult.Fail("focus.invalid");
             if (_state.FounderFocus == command.Focus) return CommandResult.Ok();
 
@@ -340,7 +405,7 @@ namespace Game.Core
         public CommandResult Execute(SetSignupLimitCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             if (command.Limit < 0) return CommandResult.Fail("signup.invalid_limit");
             _state.MonthlySignupLimit = command.Limit;
             return CommandResult.Ok();
@@ -372,7 +437,7 @@ namespace Game.Core
         public CommandResult Execute(OutsourceTaskCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             var task = Backlog.Find(_state, command.TaskId);
             if (task == null) return CommandResult.Fail("task.not_found", $"Tarefa {command.TaskId}");
             if (task.Status == TaskStatus.Done) return CommandResult.Fail("task.already_done");
@@ -400,7 +465,7 @@ namespace Game.Core
         public CommandResult Execute(TakeLoanCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             if (_state.LoanInstallmentsLeft > 0) return CommandResult.Fail("loan.active");
             if (command.AmountCents < _config.LoanMinAmountCents) return CommandResult.Fail("loan.invalid_amount");
             if (command.AmountCents > FinanceSystem.LoanLimitCents(_config, _state)) return CommandResult.Fail("loan.over_limit");
@@ -418,7 +483,7 @@ namespace Game.Core
         public CommandResult Execute(PayOffLoanCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
-            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (IsGameOver) return CommandResult.Fail("game.over");
             if (_state.LoanInstallmentsLeft <= 0) return CommandResult.Fail("loan.none");
             if (_state.CashCents < _state.LoanBalanceCents) return CommandResult.Fail("cash.insufficient");
 
@@ -435,6 +500,70 @@ namespace Game.Core
         public SimulationConfig Config => _config;
 
         /// <summary>Comandos rodam fora do tick: o evento é entregue imediatamente.</summary>
+        /// <summary>Aceita uma rodada: o dinheiro entra na hora, e a primeira meta tem pelo menos quase um trimestre de prazo.</summary>
+        public CommandResult Execute(AcceptInvestmentCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (IsGameOver) return CommandResult.Fail("game.over");
+            var round = Investors.Find(_config, command.RoundId);
+            string reason = Investors.BlockReason(_state, round);
+            if (reason != null) return CommandResult.Fail(reason, command.RoundId);
+
+            long amount = Investors.OfferCents(round, _state);
+            var investor = _state.Investor;
+            _state.CashCents += amount;
+            investor.RoundsTaken.Add(round.Id);
+            investor.Equity += round.Equity;
+            investor.InvestedCents += amount;
+            var end = Investors.NextQuarterStart(Now);
+            if (end.TotalMinutes - _state.NowMinutes < (long)_config.InvestorMinFirstGoalDays * GameTime.MinutesPerDay) end = Investors.NextQuarterStart(end);
+            Investors.StartQuarter(_config, _state, end);
+            PublishNow(new InvestmentAccepted(Now, round.Id, new Money(amount), round.Equity));
+            _logger.Info($"[Investidor] {round.Id}: {new Money(amount)} por {round.Equity:P0}.");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Responde à exigência do investidor. Não responder no prazo equivale à meta cheia.</summary>
+        public CommandResult Execute(RespondToInvestorCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (IsGameOver) return CommandResult.Fail("game.over");
+            if (!Investors.AwaitsResponse(_state)) return CommandResult.Fail("investor.no_demand");
+            _state.Investor.ResponseUntilMinutes = 0;
+            _state.Investor.Austerity = command.Austerity;
+            if (command.Austerity)
+            {
+                _state.AdBudgetLevel = 0;
+                _state.AccountantPartnership = false;
+            }
+            PublishNow(new InvestorResponseChosen(Now, command.Austerity));
+            _logger.Info($"[Investidor] Resposta: {(command.Austerity ? "plano de cortes" : "meta cheia")}.");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Recompra toda a participação. Acabam as metas e a distribuição; as rodadas não voltam.</summary>
+        public CommandResult Execute(BuyOutInvestorCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (IsGameOver) return CommandResult.Fail("game.over");
+            if (!Investors.IsActive(_state)) return CommandResult.Fail("investor.none");
+            long price = Investors.BuybackCents(_config, _state);
+            if (_state.CashCents < price) return CommandResult.Fail("cash.insufficient");
+
+            _state.CashCents -= price;
+            var old = _state.Investor;
+            _state.Investor = new InvestorState
+            {
+                RoundsTaken = old.RoundsTaken,
+                DistributedCents = old.DistributedCents,
+                GoalsMet = old.GoalsMet,
+                GoalsMissed = old.GoalsMissed,
+            };
+            PublishNow(new InvestorBoughtOut(Now, new Money(price)));
+            _logger.Info($"[Investidor] Participação recomprada por {new Money(price)}.");
+            return CommandResult.Ok();
+        }
+
         private void PublishNow(IDomainEvent e)
         {
             Events.Publish(e);
@@ -487,6 +616,21 @@ namespace Game.Core
 
     public sealed class PayOffLoanCommand { }
 
+    public sealed class AcceptInvestmentCommand
+    {
+        public string RoundId { get; }
+        public AcceptInvestmentCommand(string roundId) => RoundId = roundId;
+    }
+
+    public sealed class RespondToInvestorCommand
+    {
+        /// <summary>true = plano de cortes; false = manter a meta cheia.</summary>
+        public bool Austerity { get; }
+        public RespondToInvestorCommand(bool austerity) => Austerity = austerity;
+    }
+
+    public sealed class BuyOutInvestorCommand { }
+
     public sealed class StartProductLineCommand
     {
         public string LineId { get; }
@@ -527,6 +671,36 @@ namespace Game.Core
         {
             PlanId = planId;
             Offered = offered;
+        }
+    }
+
+    public sealed class SetEmployeeRoleCommand
+    {
+        public int EmployeeId { get; }
+        public EmployeeRole Role { get; }
+
+        public SetEmployeeRoleCommand(int employeeId, EmployeeRole role)
+        {
+            EmployeeId = employeeId;
+            Role = role;
+        }
+    }
+
+    public sealed class AdjustSalaryCommand
+    {
+        public int EmployeeId { get; }
+        public AdjustSalaryCommand(int employeeId) => EmployeeId = employeeId;
+    }
+
+    public sealed class SetBenefitCommand
+    {
+        public string BenefitId { get; }
+        public bool Enabled { get; }
+
+        public SetBenefitCommand(string benefitId, bool enabled)
+        {
+            BenefitId = benefitId;
+            Enabled = enabled;
         }
     }
 

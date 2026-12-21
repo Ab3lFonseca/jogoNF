@@ -142,6 +142,7 @@ namespace Game.Core.Tests
         public void TechnicalNote_EarlyDelivery_GivesReputationBonus()
         {
             var config = FastNoteConfig(leadDays: 60, effort: 100);
+            config.Stages.Clear(); // sem a reputação das metas de fase
             var state = MarketReadyState(config, 0, founderSkill: 80);
             int before = state.Reputation;
             var sim = new Simulation(state, config);

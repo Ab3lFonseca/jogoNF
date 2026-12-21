@@ -12,7 +12,7 @@ Objetivo do GDD (Fase 0): "300 agentes navegando num escritório de teste, com m
 
 O executável recebe `--stress-test` e opções `--stress-agents`, `--stress-warmup`, `--stress-duration`,
 `--stress-min-fps`, `--stress-report` e `--stress-screenshot`. O teste precisa de renderização real, então não use
-`-nographics`. Relatório JSON, log do jogo e captura de tela ficam em `Logs\stress-<data>\`.
+`-nographics`. A janela abre na tela secundária, se houver. Relatório JSON, log do jogo e captura de tela ficam em `Logs\stress-<data>\`.
 
 **Sempre olhe a captura.** Na primeira execução sob URP, os números saíram normais, mas a cena inteira estava
 magenta (shader ausente). Só a imagem mostrou o problema.

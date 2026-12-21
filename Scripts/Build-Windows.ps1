@@ -197,6 +197,12 @@ function Test-BuildOutput($Identity, [string]$LogDir) {
 
     # Pastas de diagnóstico que a Unity gera e que NÃO devem ir para o jogador.
     $symbolsDir = Join-Path $LogDir 'symbols'
+    # Créditos e licenças de terceiros acompanham o jogo: a OFL da fonte Inter exige.
+    $licensesDir = Join-Path $OutputDir 'Licenses'
+    New-Item -ItemType Directory -Force -Path $licensesDir | Out-Null
+    Copy-Item (Join-Path $Root 'CREDITS.md') $licensesDir -Force
+    Copy-Item (Join-Path $Root 'Source\Game\Assets\ThirdParty\Inter\License.txt') (Join-Path $licensesDir 'Inter-OFL.txt') -Force
+
     Get-ChildItem $OutputDir -Directory | Where-Object { $_.Name -match '_DoNotShip$|_ButDontShipItWithYourGame$' } | ForEach-Object {
         New-Item -ItemType Directory -Force -Path $symbolsDir | Out-Null
         Move-Item $_.FullName (Join-Path $symbolsDir $_.Name) -Force

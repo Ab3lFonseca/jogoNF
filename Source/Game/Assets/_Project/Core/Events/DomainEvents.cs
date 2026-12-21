@@ -197,6 +197,102 @@ namespace Game.Core.Events
         }
     }
 
+    /// <summary>A moral de um contratado caiu abaixo do limite: ele pode pedir demissão.</summary>
+    public sealed class EmployeeAtRisk : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int EmployeeId { get; }
+        public string Name { get; }
+        public double Morale { get; }
+
+        public EmployeeAtRisk(GameTime at, int employeeId, string name, double morale)
+        {
+            OccurredAt = at;
+            EmployeeId = employeeId;
+            Name = name;
+            Morale = morale;
+        }
+    }
+
+    /// <summary>Um contratado pediu demissão (sem rescisão a pagar).</summary>
+    public sealed class EmployeeResigned : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int EmployeeId { get; }
+        public string Name { get; }
+        public double Morale { get; }
+
+        public EmployeeResigned(GameTime at, int employeeId, string name, double morale)
+        {
+            OccurredAt = at;
+            EmployeeId = employeeId;
+            Name = name;
+            Morale = morale;
+        }
+    }
+
+    /// <summary>O clima da equipe mudou a reputação na virada do mês.</summary>
+    public sealed class TeamClimateChangedReputation : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int Change { get; }
+
+        public TeamClimateChangedReputation(GameTime at, int change)
+        {
+            OccurredAt = at;
+            Change = change;
+        }
+    }
+
+    /// <summary>Um contratado trocou de papel e recomeçou a integração.</summary>
+    public sealed class EmployeeRoleChanged : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int EmployeeId { get; }
+        public string Name { get; }
+        public EmployeeRole Role { get; }
+
+        public EmployeeRoleChanged(GameTime at, int employeeId, string name, EmployeeRole role)
+        {
+            OccurredAt = at;
+            EmployeeId = employeeId;
+            Name = name;
+            Role = role;
+        }
+    }
+
+    /// <summary>O salário de um contratado subiu até o de mercado.</summary>
+    public sealed class SalaryAdjusted : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public int EmployeeId { get; }
+        public string Name { get; }
+        public Money NewSalary { get; }
+
+        public SalaryAdjusted(GameTime at, int employeeId, string name, Money newSalary)
+        {
+            OccurredAt = at;
+            EmployeeId = employeeId;
+            Name = name;
+            NewSalary = newSalary;
+        }
+    }
+
+    /// <summary>Um benefício foi ligado ou cortado para todos os contratados.</summary>
+    public sealed class BenefitChanged : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string BenefitId { get; }
+        public bool Enabled { get; }
+
+        public BenefitChanged(GameTime at, string benefitId, bool enabled)
+        {
+            OccurredAt = at;
+            BenefitId = benefitId;
+            Enabled = enabled;
+        }
+    }
+
     public sealed class OfficeUpgraded : IDomainEvent
     {
         public GameTime OccurredAt { get; }
@@ -422,6 +518,112 @@ namespace Game.Core.Events
         {
             OccurredAt = at;
             Count = count;
+        }
+    }
+
+    /// <summary>Rodada de investimento aceita.</summary>
+    public sealed class InvestmentAccepted : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string RoundId { get; }
+        public Money Amount { get; }
+        public double Equity { get; }
+
+        public InvestmentAccepted(GameTime at, string roundId, Money amount, double equity)
+        {
+            OccurredAt = at;
+            RoundId = roundId;
+            Amount = amount;
+            Equity = equity;
+        }
+    }
+
+    /// <summary>Meta trimestral avaliada. Pressure = falhas seguidas depois da avaliação.</summary>
+    public sealed class InvestorQuarterClosed : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public bool Met { get; }
+        public int Pressure { get; }
+        /// <summary>Receita recorrente no início do trimestre, no fim dele e a que era cobrada.</summary>
+        public Money Baseline { get; }
+        public Money Revenue { get; }
+        public Money Goal { get; }
+
+        public InvestorQuarterClosed(GameTime at, bool met, int pressure, Money baseline, Money revenue, Money goal)
+        {
+            OccurredAt = at;
+            Baseline = baseline;
+            Revenue = revenue;
+            Goal = goal;
+            Met = met;
+            Pressure = pressure;
+        }
+    }
+
+    /// <summary>O jogador respondeu à exigência: plano de cortes ou meta cheia.</summary>
+    public sealed class InvestorResponseChosen : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public bool Austerity { get; }
+
+        public InvestorResponseChosen(GameTime at, bool austerity)
+        {
+            OccurredAt = at;
+            Austerity = austerity;
+        }
+    }
+
+    /// <summary>O fundador recomprou toda a participação.</summary>
+    public sealed class InvestorBoughtOut : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public Money Price { get; }
+
+        public InvestorBoughtOut(GameTime at, Money price)
+        {
+            OccurredAt = at;
+            Price = price;
+        }
+    }
+
+    /// <summary>O investidor tirou o fundador do comando: fim de jogo.</summary>
+    public sealed class FounderOusted : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+
+        public FounderOusted(GameTime at)
+        {
+            OccurredAt = at;
+        }
+    }
+
+    /// <summary>Meta de fase cumprida.</summary>
+    public sealed class CompanyGoalCompleted : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string GoalId { get; }
+        public int Reputation { get; }
+
+        public CompanyGoalCompleted(GameTime at, string goalId, int reputation)
+        {
+            OccurredAt = at;
+            GoalId = goalId;
+            Reputation = reputation;
+        }
+    }
+
+    /// <summary>Todas as metas de uma fase cumpridas.</summary>
+    public sealed class CompanyStageCompleted : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string StageId { get; }
+        public int Reputation { get; }
+
+        public CompanyStageCompleted(GameTime at, string stageId, int reputation)
+        {
+            OccurredAt = at;
+            StageId = stageId;
+            Reputation = reputation;
         }
     }
 
