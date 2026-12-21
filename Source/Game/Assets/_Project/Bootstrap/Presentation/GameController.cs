@@ -4,6 +4,7 @@ using Game.Core;
 using Game.Core.Events;
 using Game.Core.Kernel;
 using Game.Core.State;
+using Game.Core.Systems;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
@@ -275,7 +276,7 @@ namespace Game.Bootstrap.Presentation
             _minuteAccumulator = 0;
 
             var bus = sim.Events;
-            _subscriptions.Add(bus.Subscribe<ClientSigned>(e => _hud.Toast($"Novo cliente: {Texts.Money(e.MonthlyFee, false)}/mês", "good", "client.signed")));
+            _subscriptions.Add(bus.Subscribe<ClientSigned>(e => _hud.Toast($"Novo cliente ({Texts.Name(e.SegmentId)}, plano {Texts.Name(e.PlanId)}): {Texts.Money(e.MonthlyFee, false)}/mês", "good", "client.signed")));
             _subscriptions.Add(bus.Subscribe<ClientChurned>(e => _hud.Toast($"{e.ClientName} cancelou (satisfação {e.Satisfaction:0})", "bad", "client.churned")));
             _subscriptions.Add(bus.Subscribe<TechnicalNotePublished>(e => _hud.Toast($"SEFAZ publicou a NT {e.Code}: vigência em {Texts.Date(e.EffectiveAt)}. Já está no Backlog.", "fiscal")));
             _subscriptions.Add(bus.Subscribe<TechnicalNoteDelivered>(e => _hud.Toast($"NT {e.Code} entregue{(e.Late ? " com atraso" : " no prazo")}.", e.Late ? "fiscal" : "good")));
@@ -284,8 +285,9 @@ namespace Game.Bootstrap.Presentation
                 ? $"Nova linha no mercado: {Texts.Name(e.FeatureId)}. Clientes já podem contratar o módulo."
                 : $"Lançado: {Texts.Name(e.FeatureId)} (v{e.ProductVersion})", "good")));
             _subscriptions.Add(bus.Subscribe<ProductLineStarted>(e => _hud.Toast($"Desenvolvimento de {Texts.Name(e.LineId)} começou ({Texts.Money(e.Cost, false)}). Já está no Backlog.", null)));
-            _subscriptions.Add(bus.Subscribe<MarketingCampaignStarted>(e => _hud.Toast($"Campanha no ar: {Texts.Name(e.CampaignId)} até {Texts.Date(e.EndsAt)}.", "good")));
-            _subscriptions.Add(bus.Subscribe<MarketingCampaignEnded>(e => _hud.Toast($"A campanha {Texts.Name(e.CampaignId)} terminou.", null)));
+            _subscriptions.Add(bus.Subscribe<FairRegistered>(e => _hud.Toast($"Inscrição paga: {Texts.Name(e.FairId)} em {Texts.Date(e.StartsAt)}.", "good")));
+            _subscriptions.Add(bus.Subscribe<FairOpened>(e => _hud.Toast($"{Texts.Name(e.FairId)} abriu: +{e.ReputationGain} de reputação e contatos até {Texts.Date(e.LeadsUntil)}.", "good")));
+            _subscriptions.Add(bus.Subscribe<FairEnded>(e => _hud.Toast($"Os contatos da {Texts.Name(e.FairId)} acabaram. Veja o resultado em Investir → Comercial.", null)));
             _subscriptions.Add(bus.Subscribe<EmployeeTrained>(e => _hud.Toast($"{e.Name} concluiu o treinamento (habilidade {e.NewSkill}).", "good")));
             _subscriptions.Add(bus.Subscribe<InfraUpgraded>(e => _hud.Toast($"Infraestrutura migrada para {Texts.Name(e.LevelId)}.", "good")));
             _subscriptions.Add(bus.Subscribe<InfraIncident>(e => _hud.Toast($"Queda no servidor: {e.Clients} clientes para capacidade de {e.Capacity}. Melhore a infraestrutura!", "bad", "infra.incident")));
@@ -299,7 +301,8 @@ namespace Game.Bootstrap.Presentation
             _subscriptions.Add(bus.Subscribe<InternContractEnded>(e => _hud.Toast($"O estágio de {e.Name} terminou.", null)));
             _subscriptions.Add(bus.Subscribe<TaskOutsourced>(e => _hud.Toast($"Freelancer contratado: {Texts.Name(e.DefinitionId)} por {Texts.Money(e.Cost, false)}, entrega em {Texts.Date(e.DeliveryAt)}.", null)));
             _subscriptions.Add(bus.Subscribe<OperationProjectStarted>(e => _hud.Toast($"Projeto {Texts.Name(e.ProjectId)} começou ({Texts.Money(e.Cost, false)}). Já está no Backlog.", null)));
-            _subscriptions.Add(bus.Subscribe<OperationProjectCompleted>(e => _hud.Toast($"{Texts.Name(e.ProjectId)} em operação. O retorno aparece em Investir → Operação.", "good")));
+            _subscriptions.Add(bus.Subscribe<OperationProjectCompleted>(e => _hud.Toast(
+                $"{Texts.Name(e.ProjectId)}: concluído. O retorno aparece em Investir → {(Operations.Find(sim.Config, e.ProjectId)?.ChannelLeadsPerDay > 0 ? "Comercial" : "Operação")}.", "good")));
             _subscriptions.Add(bus.Subscribe<LoanTaken>(e => _hud.Toast($"Empréstimo de {Texts.Money(e.Amount, false)} liberado: {e.Installments}× de {Texts.Money(e.Installment, false)}.", "good")));
             _subscriptions.Add(bus.Subscribe<LoanPaidOff>(e => _hud.Toast(e.Early ? "Empréstimo quitado antecipadamente." : "Última parcela paga: empréstimo quitado.", "good")));
             _subscriptions.Add(bus.Subscribe<CandidatesRefreshed>(e => _hud.Toast($"{e.Count} novos currículos na aba Equipe.", null, "candidates")));
@@ -390,8 +393,12 @@ namespace Game.Bootstrap.Presentation
                 case "line.in_development": return "Essa linha já está em desenvolvimento.";
                 case "line.office_required": return "Essa linha exige um escritório maior (equipe e estrutura).";
                 case "line.requires_other": return "Essa linha depende de outra que ainda não foi lançada.";
-                case "campaign.unknown": return "Campanha desconhecida.";
-                case "campaign.active": return "Já existe uma campanha no ar.";
+                case "ads.invalid_level": return "Verba de anúncios inválida.";
+                case "fair.unknown": return "Feira desconhecida.";
+                case "fair.registered": return "Você já está inscrito nessa feira.";
+                case "plan.unknown": return "Plano desconhecido.";
+                case "plan.reputation_required": return "Reputação insuficiente para vender esse plano.";
+                case "plan.last_offered": return "Mantenha pelo menos um plano à venda.";
                 case "employee.max_skill": return "Habilidade já está no máximo.";
                 case "training.cooldown": return "Essa pessoa foi treinada há pouco tempo.";
                 case "infra.max_level": return "A infraestrutura já está no nível máximo.";

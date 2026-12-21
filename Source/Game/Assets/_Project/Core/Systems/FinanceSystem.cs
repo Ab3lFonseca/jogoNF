@@ -8,7 +8,7 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Fechamento mensal no primeiro minuto de cada mês: recebe as mensalidades e paga imposto sobre a
-    /// receita, aluguel do escritório, infraestrutura, ferramentas dos projetos de operação, parcela de empréstimo, salários, encargos dos contratados e custo por funcionário.
+    /// receita, aluguel do escritório, infraestrutura, ferramentas dos projetos de operação, anúncios e parceria, parcela de empréstimo, salários, encargos dos contratados e custo por funcionário.
     /// Três meses seguidos com caixa negativo levam à falência. Pro rata fica para depois.
     /// </summary>
     public sealed class FinanceSystem : ISimulationSystem
@@ -59,7 +59,8 @@ namespace Game.Core.Systems
         {
             var total = new Money(config.OfficeTiers[ClampTier(config, state.OfficeTier)].MonthlyRentCents
                 + InfrastructureSystem.Level(config, state).MonthlyCostCents
-                + Operations.Effects(config, state).MonthlyCostCents);
+                + Operations.Effects(config, state).MonthlyCostCents
+                + Commercial.MonthlyMarketingCents(config, state));
             foreach (var e in state.Employees) total += MonthlyCost(config, e);
             if (state.LoanInstallmentsLeft > 0) total += new Money(NextInstallmentCents(config, state));
             return total;
@@ -104,13 +105,20 @@ namespace Game.Core.Systems
             var revenue = Money.Zero;
             foreach (var client in _state.Clients)
             {
-                if (client.SignedAtMinutes < context.Now.TotalMinutes) revenue += new Money(client.MonthlyFeeCents);
+                if (client.SignedAtMinutes >= context.Now.TotalMinutes) continue;
+                revenue += new Money(client.MonthlyFeeCents);
+                Commercial.RecordRevenue(_state, client.ChannelId, client.MonthlyFeeCents);
             }
 
             var taxes = new Money(RoundCents(revenue.Cents * _config.RevenueTaxRate));
             var expenses = taxes + new Money(_config.OfficeTiers[ClampTier(_state.OfficeTier)].MonthlyRentCents)
                 + new Money(InfrastructureSystem.Level(_config, _state).MonthlyCostCents)
-                + new Money(Operations.Effects(_config, _state).MonthlyCostCents);
+                + new Money(Operations.Effects(_config, _state).MonthlyCostCents)
+                + new Money(_state.MarketingAccruedCents);
+            _state.MarketingAccruedCents = 0;
+            foreach (var project in _config.OperationProjects)
+                if (project.ChannelLeadsPerDay > 0 && Operations.IsDone(_state, project.Id))
+                    Commercial.RecordSpend(_state, project.ChannelId, project.MonthlyCostCents);
             foreach (var employee in _state.Employees) expenses += MonthlyCost(_config, employee);
             expenses += new Money(PayInstallment(context.Now));
 

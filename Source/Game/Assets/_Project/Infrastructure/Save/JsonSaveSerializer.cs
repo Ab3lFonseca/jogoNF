@@ -113,7 +113,7 @@ namespace Game.Infrastructure.Save
             if (s.Reputation < 0 || s.Reputation > 100) throw new SaveFormatException("Reputação fora de 0–100.");
             if (s.OfficeTier < 0) throw new SaveFormatException("Nível de escritório inválido.");
             if (s.InfraLevel < 0) throw new SaveFormatException("Nível de infraestrutura inválido.");
-            if (s.MonthlySignupLimit < 0 || s.SignupsThisMonth < 0 || s.WaitlistCount < 0 || s.WaitlistLostAccumulator < 0)
+            if (s.MonthlySignupLimit < 0 || s.SignupsThisMonth < 0 || s.Waitlist == null || s.Waitlist.Contains(null) || s.WaitlistLostAccumulator < 0)
                 throw new SaveFormatException("Limite de vendas ou lista de espera inválidos.");
             if (s.LoanBalanceCents < 0 || s.LoanInstallmentCents < 0 || s.LoanInstallmentsLeft < 0
                 || (s.LoanInstallmentsLeft == 0) != (s.LoanBalanceCents == 0))
@@ -121,6 +121,9 @@ namespace Game.Infrastructure.Save
             if (s.CompletedProjects == null || s.Operations == null || s.Operations.ThisMonth == null
                 || s.Operations.LastMonth == null || s.Operations.Total == null)
                 throw new SaveFormatException("Projetos de operação ausentes no save.");
+            if (s.OfferedPlans == null || s.OfferedPlans.Count == 0 || s.FairRegistrations == null || s.FairRegistrations.Contains(null)
+                || s.ChannelStats == null || s.ChannelStats.Contains(null) || s.AdBudgetLevel < 0 || s.MarketingAccruedCents < 0)
+                throw new SaveFormatException("Dados comerciais ausentes ou inválidos no save.");
             if (s.Employees.Count == 0 || !s.Employees.Exists(e => e != null && e.IsFounder))
                 throw new SaveFormatException("Save sem fundador.");
             foreach (var c in s.Clients)
@@ -128,6 +131,8 @@ namespace Game.Infrastructure.Save
                 if (c == null || double.IsNaN(c.Satisfaction) || c.Satisfaction < 0 || c.Satisfaction > 100)
                     throw new SaveFormatException("Satisfação de cliente fora de 0–100.");
                 if (c.AddOns == null) throw new SaveFormatException("Cliente sem lista de módulos.");
+                if (string.IsNullOrEmpty(c.SegmentId) || string.IsNullOrEmpty(c.PlanId) || string.IsNullOrEmpty(c.ChannelId))
+                    throw new SaveFormatException("Cliente sem segmento, plano ou canal.");
             }
             foreach (var n in s.TechnicalNotes)
             {

@@ -48,10 +48,12 @@
 - 2026-12-20: no primeiro play-test da Fase A, todo o texto da UI saiu corrompido (glifos gigantes e sobrepostos), já no menu, que não mudou. A segunda execução do mesmo executável saiu correta. Na execução ruim a janela abriu com 1600×887 em vez de 1600×900. Hipótese não confirmada: atlas dinâmico de fontes do UI Toolkit invalidado no D3D12 durante o redimensionamento inicial. **Pendente:** reproduzir; se repetir, testar com `-force-d3d11` e com atlas estático.
   - 2026-12-20, tentativa de reprodução: 3 execuções normais saíram corretas (1600×900). Em mais 2, a janela foi redimensionada à força 1 s e 3 s depois de abrir: terminaram em 1600×887, como na execução ruim, e o texto saiu correto. **O redimensionamento sozinho não reproduz o defeito**, e a hipótese acima perde força. Segue sem causa conhecida: 1 ocorrência em 7 execuções.
 - 2026-12-20: a captura do menu feita aos 1,5–3 s após abrir saiu escura. Era o fade da splash "Made with Unity", obrigatória na licença Personal, e não um defeito.
+- 2026-12-20: Fase C, comercial (save v7), com as escolhas do usuário: 5 segmentos e 3 planos de preço fixo. Canais com custo, atribuição e CAC no lugar da campanha única. Calibração em 40 seeds em vez de 5, para não ajustar a economia a poucos casos: caixa final mediano de R$ 3,07 milhões (Fase B: R$ 3,13 milhões). Detalhes em `Plano-Inicio-e-Investimentos.md`, seção 9.
+- 2026-12-20: painel longo espremia a barra superior e o cabeçalho (o flexbox distribuía a falta de espaço entre todos). Corrigido em `Game.uss` com base zero no corpo e na área de rolagem.
 
 ## Pendentes
 - Texto da UI corrompido de forma intermitente no executável (visto 1 vez em 2 execuções; ver 2026-12-20).
-- Fases B–E do `Plano-Inicio-e-Investimentos.md` e as 4 decisões em aberto da seção 6.
+- Fases D e E do `Plano-Inicio-e-Investimentos.md` e as decisões 1 e 2 da seção 6.
 - Modelo comercial (sugestão: premium na Steam).
 - Destinos recorrentes para o caixa no fim de jogo: benefícios e salários, concorrentes, eventos. Linhas de produto, marketing, treinamento e infraestrutura já existem.
 - Crise do 1º ano com o fundador sozinho (ver achado acima).

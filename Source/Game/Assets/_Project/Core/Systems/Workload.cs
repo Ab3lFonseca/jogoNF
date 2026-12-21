@@ -33,7 +33,7 @@ namespace Game.Core.Systems
             return total;
         }
 
-        /// <summary>Demanda semanal esperada com <paramref name="clients"/> clientes e o produto atual.</summary>
+        /// <summary>Demanda semanal esperada com <paramref name="clients"/> clientes do perfil da carteira de hoje (segmentos e planos) e o produto atual.</summary>
         public static double WeeklyDemand(SimulationConfig config, GameState state, int clients) =>
             WeeklyDemand(config, state, clients, Operations.Effects(config, state));
 
@@ -49,7 +49,7 @@ namespace Game.Core.Systems
             double noteIntervalWeeks = (config.TechnicalNoteIntervalMinDays + config.TechnicalNoteIntervalMaxDays) / 2.0 / 7.0;
 
             double bugsPerDay = Math.Min(config.BugMaxDailyChance, config.BugBaseDailyChance + config.BugChancePerClient * clients) * ops.BugFactor;
-            double ticketsPerDay = Math.Min(config.TicketMaxPerDay, config.TicketDailyChancePerClient * ops.TicketFactor * clients);
+            double ticketsPerDay = Math.Min(config.TicketMaxPerDay, config.TicketDailyChancePerClient * Commercial.AverageTicketFactor(config, state) * ops.TicketFactor * clients);
             double requestsPerWeek = clients >= config.ClientRequestMinClients ? config.ClientRequestMonthlyChance * 12.0 / 52.0 : 0.0;
 
             // CI/CD acelera features e Notas Técnicas: em pontos da equipe, é demanda menor.

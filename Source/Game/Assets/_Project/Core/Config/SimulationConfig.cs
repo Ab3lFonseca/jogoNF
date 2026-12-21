@@ -74,7 +74,7 @@ namespace Game.Core.Config
         public double TicketDailyChancePerClient = 0.02;
         /// <summary>Chance extra diária por cliente enquanto há Nota Técnica vencida (rejeições geram chamados).</summary>
         public double TicketExtraChanceWhileNonCompliant = 0.25;
-        public int TicketMaxPerDay = 20;
+        public int TicketMaxPerDay = 100;
         public int TicketMinEffort = 30;
         public int TicketMaxEffort = 120;
         public int SupportSlaDays = 3;
@@ -90,7 +90,7 @@ namespace Game.Core.Config
         /// <summary>Clientes novos esperados por dia (pode passar de 1: a parte inteira é garantida, a fração é sorteada).</summary>
         public double BaseDailyLeadChance = 0.15;
         /// <summary>Clientes novos esperados a mais, por dia, por ponto de reputação.</summary>
-        public double LeadChancePerReputation = 0.012;
+        public double LeadChancePerReputation = 0.009;
         public int MaxLeadsPerDay = 8;
         public long MinClientMonthlyFeeCents = Money.FromReais(150).Cents;
         public long MaxClientMonthlyFeeCents = Money.FromReais(400).Cents;
@@ -103,26 +103,103 @@ namespace Game.Core.Config
         public List<ProductLineDefinition> ProductLines = new List<ProductLineDefinition>
         {
             new ProductLineDefinition("linha.nfce", requiredOfficeTier: 1, requiresLineId: null, effort: 2_000,
-                launchCostCents: Money.FromReais(10_000).Cents, addOnFeeCents: Money.FromReais(90).Cents, leadBonusPerDay: 0.10),
-            new ProductLineDefinition("linha.nfse", 1, null, 2_200, Money.FromReais(12_000).Cents, Money.FromReais(80).Cents, 0.15),
-            new ProductLineDefinition("linha.cte", 2, null, 3_500, Money.FromReais(30_000).Cents, Money.FromReais(150).Cents, 0.20),
-            new ProductLineDefinition("linha.mdfe", 2, "linha.cte", 1_500, Money.FromReais(15_000).Cents, Money.FromReais(70).Cents, 0.05),
-            new ProductLineDefinition("linha.efd", 3, null, 6_000, Money.FromReais(60_000).Cents, Money.FromReais(200).Cents, 0.25),
-            new ProductLineDefinition("linha.ibscbs", 3, null, 7_000, Money.FromReais(80_000).Cents, Money.FromReais(180).Cents, 0.30),
+                launchCostCents: Money.FromReais(10_000).Cents, addOnFeeCents: Money.FromReais(90).Cents, leadBonusPerDay: 0.06,
+                ("seg.varejo", 1)),
+            new ProductLineDefinition("linha.nfse", 1, null, 2_200, Money.FromReais(12_000).Cents, Money.FromReais(80).Cents, 0.09,
+                ("seg.servicos", 5), ("seg.contabil", 1)),
+            new ProductLineDefinition("linha.cte", 2, null, 3_500, Money.FromReais(30_000).Cents, Money.FromReais(150).Cents, 0.12,
+                ("seg.transporte", 1)),
+            new ProductLineDefinition("linha.mdfe", 2, "linha.cte", 1_500, Money.FromReais(15_000).Cents, Money.FromReais(70).Cents, 0.03,
+                ("seg.transporte", 1)),
+            new ProductLineDefinition("linha.efd", 3, null, 6_000, Money.FromReais(60_000).Cents, Money.FromReais(200).Cents, 0.15,
+                ("seg.industria", 3), ("seg.contabil", 2)),
+            new ProductLineDefinition("linha.ibscbs", 3, null, 7_000, Money.FromReais(80_000).Cents, Money.FromReais(180).Cents, 0.18,
+                ("seg.varejo", 2), ("seg.servicos", 2), ("seg.industria", 2), ("seg.transporte", 1), ("seg.contabil", 2)),
         };
         /// <summary>Chance de um cliente novo já assinar cada linha lançada.</summary>
         public double AddOnChanceAtSigning = 0.25;
         /// <summary>Chance diária de um cliente satisfeito contratar uma linha lançada que ainda não tem.</summary>
         public double AddOnDailyAdoptionChance = 0.0012;
+        /// <summary>Multiplicam as duas chances acima: linha que atende o segmento do cliente e linha que não atende.</summary>
+        public double AddOnFactorTargetSegment = 2.0;
+        public double AddOnFactorOtherSegment = 0.4;
         /// <summary>Abaixo desta satisfação, o cliente não compra módulos novos.</summary>
         public double AddOnMinSatisfaction = 60.0;
 
-        // Marketing (esquema v4): uma campanha por vez.
-        public List<MarketingCampaignDefinition> MarketingCampaigns = new List<MarketingCampaignDefinition>
+        // Segmentos de cliente (esquema v7). O peso é a participação no mercado que chega sem canal dirigido.
+        // PlanPreferences segue a ordem de PricingPlans.
+        public List<ClientSegmentDefinition> ClientSegments = new List<ClientSegmentDefinition>
         {
-            new MarketingCampaignDefinition("mkt.digital", Money.FromReais(4_000).Cents, durationDays: 30, extraLeadsPerDay: 0.4, reputationGain: 0),
-            new MarketingCampaignDefinition("mkt.contadores", Money.FromReais(12_000).Cents, 60, 0.8, 1),
-            new MarketingCampaignDefinition("mkt.feira", Money.FromReais(30_000).Cents, 30, 1.5, 3),
+            new ClientSegmentDefinition("seg.varejo", marketWeight: 0.40, feeFactor: 0.90, ticketFactor: 1.0)
+                { PlanPreferences = { 0.55, 0.40, 0.05 },
+                  NamePrefixes = { "Mercado", "Farmácia", "Padaria", "Papelaria", "Ótica", "Auto Peças", "Confecções", "Materiais de Construção" } },
+            new ClientSegmentDefinition("seg.servicos", 0.25, 0.90, 0.8)
+                { PlanPreferences = { 0.40, 0.45, 0.15 },
+                  NamePrefixes = { "Clínica", "Oficina", "Estúdio", "Consultoria", "Academia", "Escola" } },
+            new ClientSegmentDefinition("seg.industria", 0.15, 1.50, 1.3)
+                { PlanPreferences = { 0.10, 0.50, 0.40 },
+                  NamePrefixes = { "Metalúrgica", "Indústria", "Tecelagem", "Plásticos", "Alimentos" } },
+            new ClientSegmentDefinition("seg.transporte", 0.08, 1.20, 1.1)
+                { PlanPreferences = { 0.20, 0.50, 0.30 },
+                  NamePrefixes = { "Transportadora", "Logística", "Expresso", "Cargas" } },
+            new ClientSegmentDefinition("seg.contabil", 0.12, 1.10, 1.2)
+                { PlanPreferences = { 0.15, 0.50, 0.35 }, ReferralWeight = 5,
+                  NamePrefixes = { "Contabilidade", "Escritório Contábil", "Assessoria Fiscal" } },
+        };
+
+        // Planos (esquema v7), do mais barato ao mais caro. O jogador escolhe quais oferecer.
+        public List<PricingPlanDefinition> PricingPlans = new List<PricingPlanDefinition>
+        {
+            new PricingPlanDefinition("plano.basico", feeFactor: 0.60, ticketFactor: 0.6, slaPenaltyFactor: 0.7) { AllowsAddOns = false, OfferedAtStart = true },
+            new PricingPlanDefinition("plano.pro", 1.10, 1.0, 1.0) { OfferedAtStart = true },
+            new PricingPlanDefinition("plano.empresarial", 1.90, 1.7, 1.6) { RequiredReputation = 30 },
+        };
+        /// <summary>Chance de aceitar um plano um degrau acima do que o cliente queria (multiplica por degrau).</summary>
+        public double PlanUpsellAcceptance = 0.35;
+
+        // Canais (esquema v7). Pesos por segmento de quem chega por cada canal; vazio = pesos do mercado.
+        // Feiras e linhas de produto têm os próprios pesos.
+        public List<ChannelDefinition> Channels = new List<ChannelDefinition>
+        {
+            new ChannelDefinition(Systems.Commercial.Organic),
+            new ChannelDefinition(Systems.Commercial.Referral),
+            new ChannelDefinition(Systems.Commercial.Ads, ("seg.varejo", 5), ("seg.servicos", 4), ("seg.industria", 1), ("seg.transporte", 0.5), ("seg.contabil", 0.5)),
+            new ChannelDefinition(Systems.Commercial.Accountants, ("seg.varejo", 3), ("seg.servicos", 4), ("seg.industria", 1), ("seg.transporte", 1), ("seg.contabil", 3)),
+            new ChannelDefinition(Systems.Commercial.Fairs),
+            new ChannelDefinition(Systems.Commercial.Erp, ("seg.varejo", 2), ("seg.industria", 4), ("seg.transporte", 2)),
+            new ChannelDefinition(Systems.Commercial.Product),
+            new ChannelDefinition(Systems.Commercial.FounderSales, ("seg.varejo", 2), ("seg.servicos", 2), ("seg.industria", 3), ("seg.transporte", 1), ("seg.contabil", 2)),
+        };
+
+        // Indicação: satura em ReferralMaxLeadsPerDay por mais que a carteira cresça.
+        /// <summary>Só cliente com pelo menos esta satisfação indica.</summary>
+        public double ReferralMinSatisfaction = 75.0;
+        /// <summary>Interessados por dia por cliente satisfeito (escritório contábil vale ReferralWeight clientes).</summary>
+        public double ReferralLeadsPerSatisfiedClient = 0.0015;
+        public double ReferralMaxLeadsPerDay = 0.3;
+
+        // Anúncios: verba mensal por nível, com rendimento decrescente: máximo × (1 − e^(−verba/escala)).
+        public List<long> AdMonthlyBudgetsCents = new List<long>
+        {
+            0, Money.FromReais(1_000).Cents, Money.FromReais(3_000).Cents, Money.FromReais(8_000).Cents, Money.FromReais(20_000).Cents,
+        };
+        public double AdMaxLeadsPerDay = 0.6;
+        public long AdSaturationScaleCents = Money.FromReais(8_000).Cents;
+
+        // Parceria com contadores: mensalidade fixa.
+        public long AccountantPartnershipMonthlyCents = Money.FromReais(4_000).Cents;
+        public double AccountantPartnershipLeadsPerDay = 0.22;
+
+        // Feiras: data fixa no calendário, inscrição paga com antecedência; os interessados chegam a partir do dia.
+        public int FairRegistrationDeadlineDays = 7;
+        public List<FairDefinition> Fairs = new List<FairDefinition>
+        {
+            new FairDefinition("feira.varejo", 3, 16, Money.FromReais(12_000).Cents, 0.9, 30, 1,
+                ("seg.varejo", 6), ("seg.servicos", 2), ("seg.contabil", 1)),
+            new FairDefinition("feira.logistica", 6, 15, Money.FromReais(20_000).Cents, 1.0, 30, 2,
+                ("seg.transporte", 7), ("seg.industria", 3)),
+            new FairDefinition("feira.industria", 9, 14, Money.FromReais(35_000).Cents, 1.3, 30, 3,
+                ("seg.industria", 6), ("seg.contabil", 2), ("seg.transporte", 1)),
         };
 
         // Treinamento (esquema v4)
@@ -164,6 +241,9 @@ namespace Game.Core.Config
             new OperationProjectDefinition("ops.ci_cd", 1_500, Money.FromReais(10_000).Cents)
                 { RequiredOfficeTier = 1, RequiresProjectId = "ops.testes_automatizados", MonthlyCostCents = Money.FromReais(400).Cents,
                   DeliverySpeedFactor = 1.15, ReputationPerRelease = 1 },
+            // Projeto comercial (esquema v7): abre um canal permanente. Aparece na frente Comercial do painel Investir.
+            new OperationProjectDefinition("ops.integracao_erp", 2_000, Money.FromReais(20_000).Cents)
+                { RequiredOfficeTier = 2, MonthlyCostCents = Money.FromReais(1_500).Cents, ChannelId = Systems.Commercial.Erp, ChannelLeadsPerDay = 0.15 },
         };
 
         // Alavancas do começo de jogo (esquema v5).
@@ -359,15 +439,9 @@ namespace Game.Core.Config
                     throw new InvalidOperationException($"Linha {l.Id} depende de linha inexistente {l.RequiresLineId}.");
             RequireProbability(AddOnChanceAtSigning, nameof(AddOnChanceAtSigning));
             RequireProbability(AddOnDailyAdoptionChance, nameof(AddOnDailyAdoptionChance));
+            if (AddOnFactorTargetSegment < 0 || AddOnFactorOtherSegment < 0) throw new InvalidOperationException("Fatores de módulo por segmento inválidos.");
+            ValidateCommercial();
 
-            if (MarketingCampaigns == null) throw new InvalidOperationException("MarketingCampaigns ausente.");
-            var campaignIds = new HashSet<string>();
-            foreach (var c in MarketingCampaigns)
-            {
-                if (c == null || string.IsNullOrWhiteSpace(c.Id) || !campaignIds.Add(c.Id)) throw new InvalidOperationException("Campanha sem Id ou duplicada.");
-                if (c.CostCents < 0 || c.DurationDays < 1 || c.ExtraLeadsPerDay < 0 || c.ReputationGain < 0)
-                    throw new InvalidOperationException($"Campanha {c.Id} inválida.");
-            }
             if (TrainingCostCents < 0 || TrainingSkillGain < 1 || TrainingCooldownDays < 0)
                 throw new InvalidOperationException("Parâmetros de treinamento inválidos.");
 
@@ -395,6 +469,8 @@ namespace Game.Core.Config
                 if (p.DevelopmentEffort <= 0 || p.CostCents < 0 || p.MonthlyCostCents < 0
                     || p.TicketRateFactor <= 0 || p.TicketRateFactor > 1 || p.BugRateFactor <= 0 || p.BugRateFactor > 1
                     || p.IncidentChanceFactor < 0 || p.IncidentChanceFactor > 1 || p.IncidentPenaltyFactor < 0 || p.IncidentPenaltyFactor > 1
+                    || p.ChannelLeadsPerDay < 0 || (p.ChannelLeadsPerDay > 0) != !string.IsNullOrEmpty(p.ChannelId)
+                    || (p.ChannelLeadsPerDay > 0 && !Channels.Exists(c => c.Id == p.ChannelId))
                     || p.DeliverySpeedFactor < 1 || p.SatisfactionRecoveryBonus < 0 || p.ReputationPerRelease < 0 || p.NoteExtraLeadDays < 0)
                     throw new InvalidOperationException($"Projeto {p.Id} inválido.");
                 if (p.RequiredOfficeTier < 0 || p.RequiredOfficeTier >= OfficeTiers.Count)
@@ -418,6 +494,91 @@ namespace Game.Core.Config
             if (LoanBaseLimitCents < 0 || LoanMaxLimitCents < LoanBaseLimitCents || LoanMinAmountCents <= 0 || LoanLimitPerMonthlyRevenue < 0
                 || LoanMonthlyInterestRate < 0 || LoanMonthlyInterestRate >= 1 || LoanInstallments < 1)
                 throw new InvalidOperationException("Parâmetros de empréstimo inválidos.");
+        }
+
+        private void ValidateCommercial()
+        {
+            if (ClientSegments == null || ClientSegments.Count == 0) throw new InvalidOperationException("Sem segmentos de cliente.");
+            if (PricingPlans == null || PricingPlans.Count == 0) throw new InvalidOperationException("Sem planos.");
+            var segmentIds = new HashSet<string>();
+            double market = 0;
+            foreach (var g in ClientSegments)
+            {
+                if (g == null || string.IsNullOrWhiteSpace(g.Id) || !segmentIds.Add(g.Id)) throw new InvalidOperationException("Segmento sem Id ou duplicado.");
+                if (g.MarketWeight < 0 || g.FeeFactor <= 0 || g.TicketFactor < 0 || g.ReferralWeight < 0)
+                    throw new InvalidOperationException($"Segmento {g.Id} inválido.");
+                if (g.NamePrefixes == null || g.NamePrefixes.Count == 0) throw new InvalidOperationException($"Segmento {g.Id} sem nomes.");
+                if (g.PlanPreferences == null || g.PlanPreferences.Count != PricingPlans.Count)
+                    throw new InvalidOperationException($"Segmento {g.Id} precisa de uma preferência por plano.");
+                double preference = 0;
+                foreach (double w in g.PlanPreferences)
+                {
+                    if (w < 0) throw new InvalidOperationException($"Segmento {g.Id} com preferência de plano negativa.");
+                    preference += w;
+                }
+                if (preference <= 0) throw new InvalidOperationException($"Segmento {g.Id} sem preferência de plano.");
+                market += g.MarketWeight;
+            }
+            if (market <= 0) throw new InvalidOperationException("Os pesos de mercado dos segmentos somam zero.");
+            if (!segmentIds.Contains(ClientDefaults.SegmentId)) throw new InvalidOperationException($"Falta o segmento padrão {ClientDefaults.SegmentId}.");
+
+            var planIds = new HashSet<string>();
+            bool anyOffered = false;
+            for (int i = 0; i < PricingPlans.Count; i++)
+            {
+                var p = PricingPlans[i];
+                if (p == null || string.IsNullOrWhiteSpace(p.Id) || !planIds.Add(p.Id)) throw new InvalidOperationException("Plano sem Id ou duplicado.");
+                if (p.FeeFactor <= 0 || p.TicketFactor < 0 || p.SlaPenaltyFactor < 0 || p.RequiredReputation < 0 || p.RequiredReputation > 100)
+                    throw new InvalidOperationException($"Plano {p.Id} inválido.");
+                if (i > 0 && p.FeeFactor <= PricingPlans[i - 1].FeeFactor) throw new InvalidOperationException($"O plano {p.Id} precisa ser mais caro que o anterior.");
+                anyOffered |= p.OfferedAtStart;
+            }
+            if (!anyOffered) throw new InvalidOperationException("Nenhum plano oferecido no início.");
+            if (!planIds.Contains(ClientDefaults.PlanId)) throw new InvalidOperationException($"Falta o plano padrão {ClientDefaults.PlanId}.");
+            RequireProbability(PlanUpsellAcceptance, nameof(PlanUpsellAcceptance));
+
+            if (Channels == null) throw new InvalidOperationException("Channels ausente.");
+            var channelIds = new HashSet<string>();
+            foreach (var c in Channels)
+            {
+                if (c == null || string.IsNullOrWhiteSpace(c.Id) || !channelIds.Add(c.Id)) throw new InvalidOperationException("Canal sem Id ou duplicado.");
+                ValidateWeights(c.SegmentWeights, segmentIds, c.Id);
+            }
+            foreach (string id in Systems.Commercial.AllChannels)
+                if (!channelIds.Contains(id)) throw new InvalidOperationException($"Falta o canal {id}.");
+            foreach (var l in ProductLines) ValidateWeights(l.SegmentWeights, segmentIds, l.Id);
+
+            if (ReferralMinSatisfaction < 0 || ReferralLeadsPerSatisfiedClient < 0 || ReferralMaxLeadsPerDay <= 0)
+                throw new InvalidOperationException("Parâmetros de indicação inválidos.");
+            if (AdMonthlyBudgetsCents == null || AdMonthlyBudgetsCents.Count == 0 || AdMonthlyBudgetsCents[0] != 0)
+                throw new InvalidOperationException("O primeiro nível de verba de anúncios precisa ser zero.");
+            for (int i = 1; i < AdMonthlyBudgetsCents.Count; i++)
+                if (AdMonthlyBudgetsCents[i] <= AdMonthlyBudgetsCents[i - 1]) throw new InvalidOperationException("As verbas de anúncios precisam crescer.");
+            if (AdMaxLeadsPerDay < 0 || AdSaturationScaleCents <= 0) throw new InvalidOperationException("Parâmetros de anúncios inválidos.");
+            if (AccountantPartnershipMonthlyCents < 0 || AccountantPartnershipLeadsPerDay < 0) throw new InvalidOperationException("Parâmetros da parceria inválidos.");
+            if (Fairs == null || FairRegistrationDeadlineDays < 0) throw new InvalidOperationException("Parâmetros de feiras inválidos.");
+            var fairIds = new HashSet<string>();
+            foreach (var f in Fairs)
+            {
+                if (f == null || string.IsNullOrWhiteSpace(f.Id) || !fairIds.Add(f.Id)) throw new InvalidOperationException("Feira sem Id ou duplicada.");
+                if (f.Month < 1 || f.Month > 12 || f.Day < 1 || f.Day > 28 || f.CostCents < 0 || f.LeadsPerDay < 0 || f.LeadDays < 1 || f.ReputationGain < 0)
+                    throw new InvalidOperationException($"Feira {f.Id} inválida (o dia vai de 1 a 28).");
+                ValidateWeights(f.SegmentWeights, segmentIds, f.Id);
+            }
+        }
+
+        /// <summary>Lista vazia é válida: usa os pesos do mercado.</summary>
+        private static void ValidateWeights(List<SegmentWeight> weights, HashSet<string> segmentIds, string owner)
+        {
+            if (weights == null) throw new InvalidOperationException($"{owner} sem lista de segmentos.");
+            if (weights.Count == 0) return;
+            double sum = 0;
+            foreach (var w in weights)
+            {
+                if (w == null || w.Weight < 0 || !segmentIds.Contains(w.SegmentId)) throw new InvalidOperationException($"{owner} com peso de segmento inválido.");
+                sum += w.Weight;
+            }
+            if (sum <= 0) throw new InvalidOperationException($"{owner} com pesos de segmento somando zero.");
         }
 
         private static void ValidateDefinition(TaskDefinition t, HashSet<string> ids)
@@ -476,11 +637,13 @@ namespace Game.Core.Config
         public long AddOnFeeCents;
         /// <summary>Clientes novos esperados a mais por dia depois do lançamento (mercado novo).</summary>
         public double LeadBonusPerDay;
+        /// <summary>Segmentos que a linha atrai; os mesmos contratam o módulo com mais frequência.</summary>
+        public List<SegmentWeight> SegmentWeights = new List<SegmentWeight>();
 
         public ProductLineDefinition() { }
 
         public ProductLineDefinition(string id, int requiredOfficeTier, string requiresLineId, double effort,
-            long launchCostCents, long addOnFeeCents, double leadBonusPerDay)
+            long launchCostCents, long addOnFeeCents, double leadBonusPerDay, params (string segmentId, double weight)[] segments)
         {
             Id = id;
             RequiredOfficeTier = requiredOfficeTier;
@@ -489,6 +652,7 @@ namespace Game.Core.Config
             LaunchCostCents = launchCostCents;
             AddOnFeeCents = addOnFeeCents;
             LeadBonusPerDay = leadBonusPerDay;
+            SegmentWeights = SegmentWeight.List(segments);
         }
     }
 
@@ -524,6 +688,9 @@ namespace Game.Core.Config
         public int ReputationPerRelease;
         /// <summary>Dias a mais entre a publicação e a vigência de cada Nota Técnica (a equipe fica sabendo antes).</summary>
         public int NoteExtraLeadDays;
+        /// <summary>Canal de aquisição que o projeto abre (com <see cref="ChannelLeadsPerDay"/>); vazio = projeto só de operação.</summary>
+        public string ChannelId = string.Empty;
+        public double ChannelLeadsPerDay;
 
         public OperationProjectDefinition() { }
 
@@ -535,25 +702,117 @@ namespace Game.Core.Config
         }
     }
 
+    /// <summary>Peso de um segmento numa mistura (canal, linha ou feira). Os pesos são relativos.</summary>
     [Serializable]
-    public sealed class MarketingCampaignDefinition
+    public sealed class SegmentWeight
+    {
+        public string SegmentId;
+        public double Weight;
+
+        public static List<SegmentWeight> List((string segmentId, double weight)[] items)
+        {
+            var list = new List<SegmentWeight>();
+            if (items != null)
+                foreach (var (id, weight) in items) list.Add(new SegmentWeight { SegmentId = id, Weight = weight });
+            return list;
+        }
+    }
+
+    [Serializable]
+    public sealed class ClientSegmentDefinition
     {
         public string Id;
-        public long CostCents;
-        public int DurationDays;
-        public double ExtraLeadsPerDay;
-        /// <summary>Reputação ganha ao lançar a campanha (visibilidade de marca).</summary>
-        public int ReputationGain;
+        public double MarketWeight;
+        /// <summary>Multiplica a mensalidade base.</summary>
+        public double FeeFactor = 1.0;
+        /// <summary>Multiplica a chance diária de chamado.</summary>
+        public double TicketFactor = 1.0;
+        /// <summary>Quantos clientes comuns este vale na indicação (escritório contábil indica a carteira dele).</summary>
+        public double ReferralWeight = 1.0;
+        /// <summary>Peso de cada plano, na ordem de <c>PricingPlans</c>: o que o cliente quer contratar.</summary>
+        public List<double> PlanPreferences = new List<double>();
+        /// <summary>Ramos usados para gerar a razão social.</summary>
+        public List<string> NamePrefixes = new List<string>();
 
-        public MarketingCampaignDefinition() { }
+        public ClientSegmentDefinition() { }
 
-        public MarketingCampaignDefinition(string id, long costCents, int durationDays, double extraLeadsPerDay, int reputationGain)
+        public ClientSegmentDefinition(string id, double marketWeight, double feeFactor, double ticketFactor)
         {
             Id = id;
+            MarketWeight = marketWeight;
+            FeeFactor = feeFactor;
+            TicketFactor = ticketFactor;
+        }
+    }
+
+    [Serializable]
+    public sealed class PricingPlanDefinition
+    {
+        public string Id;
+        public double FeeFactor = 1.0;
+        public double TicketFactor = 1.0;
+        /// <summary>Multiplica a queda de satisfação por chamado fora do SLA: quem paga mais cobra mais.</summary>
+        public double SlaPenaltyFactor = 1.0;
+        /// <summary>Reputação mínima para passar a oferecer o plano.</summary>
+        public int RequiredReputation;
+        /// <summary>O plano permite contratar módulos (linhas de produto)?</summary>
+        public bool AllowsAddOns = true;
+        public bool OfferedAtStart;
+
+        public PricingPlanDefinition() { }
+
+        public PricingPlanDefinition(string id, double feeFactor, double ticketFactor, double slaPenaltyFactor)
+        {
+            Id = id;
+            FeeFactor = feeFactor;
+            TicketFactor = ticketFactor;
+            SlaPenaltyFactor = slaPenaltyFactor;
+        }
+    }
+
+    [Serializable]
+    public sealed class ChannelDefinition
+    {
+        public string Id;
+        public List<SegmentWeight> SegmentWeights = new List<SegmentWeight>();
+
+        public ChannelDefinition() { }
+
+        public ChannelDefinition(string id, params (string segmentId, double weight)[] segments)
+        {
+            Id = id;
+            SegmentWeights = SegmentWeight.List(segments);
+        }
+    }
+
+    /// <summary>Feira anual do setor. O dia vai de 1 a 28 para existir em todo mês.</summary>
+    [Serializable]
+    public sealed class FairDefinition
+    {
+        public string Id;
+        public int Month;
+        public int Day;
+        public long CostCents;
+        /// <summary>Interessados por dia durante <see cref="LeadDays"/> dias a partir da feira.</summary>
+        public double LeadsPerDay;
+        public int LeadDays;
+        /// <summary>Reputação ganha no dia da feira.</summary>
+        public int ReputationGain;
+        public List<SegmentWeight> SegmentWeights = new List<SegmentWeight>();
+
+        public FairDefinition() { }
+
+        public FairDefinition(string id, int month, int day, long costCents, double leadsPerDay, int leadDays, int reputationGain,
+            params (string segmentId, double weight)[] segments)
+        {
+            Id = id;
+            Month = month;
+            Day = day;
             CostCents = costCents;
-            DurationDays = durationDays;
-            ExtraLeadsPerDay = extraLeadsPerDay;
+            LeadsPerDay = leadsPerDay;
+            LeadDays = leadDays;
             ReputationGain = reputationGain;
+            SegmentWeights = SegmentWeight.List(segments);
         }
     }
 

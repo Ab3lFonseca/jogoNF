@@ -42,15 +42,6 @@ namespace Game.Core.Systems
             return null;
         }
 
-        /// <summary>Clientes novos esperados a mais por dia graças às linhas lançadas.</summary>
-        public static double LeadBonus(SimulationConfig config, GameState state)
-        {
-            double bonus = 0;
-            foreach (var l in config.ProductLines)
-                if (IsLaunched(state, l.Id)) bonus += l.LeadBonusPerDay;
-            return bonus;
-        }
-
         /// <summary>Contrata o módulo para o cliente: entra na lista e soma na mensalidade. Idempotente.</summary>
         public static bool Adopt(ClientState client, ProductLineDefinition line)
         {

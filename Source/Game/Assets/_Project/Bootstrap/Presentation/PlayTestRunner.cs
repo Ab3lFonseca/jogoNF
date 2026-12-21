@@ -100,7 +100,12 @@ namespace Game.Bootstrap.Presentation
             sim.State.CashCents = Math.Max(sim.State.CashCents, 200_000_00);
             Check(_ctl.Run(() => sim.Execute(new StartProductLineCommand("linha.nfce"))), "início de linha de produto");
             Check(ProductLines.IsInDevelopment(sim.State, "linha.nfce"), "linha em desenvolvimento no backlog");
-            Check(_ctl.Run(() => sim.Execute(new LaunchMarketingCommand("mkt.digital"))), "campanha de marketing");
+            Check(_ctl.Run(() => sim.Execute(new SetAdBudgetCommand(2))) && Commercial.AdLeadsPerDay(sim.Config, sim.State.AdBudgetLevel) > 0, "verba de anúncios");
+            Check(_ctl.Run(() => sim.Execute(new SetAccountantPartnershipCommand(true))), "parceria com contadores");
+            Check(_ctl.Run(() => sim.Execute(new RegisterFairCommand("feira.industria"))) && sim.State.FairRegistrations.Count == 1, "inscrição em feira");
+            sim.State.Reputation = Math.Max(sim.State.Reputation, 30);
+            Check(_ctl.Run(() => sim.Execute(new SetPlanOfferedCommand("plano.empresarial", true))), "plano Empresarial à venda");
+            Check(_ctl.Run(() => sim.Execute(new SetPlanOfferedCommand("plano.basico", false))), "plano Básico retirado");
             Check(_ctl.Run(() => sim.Execute(new TrainEmployeeCommand(sim.State.Employees[0].Id))), "treinamento");
             Check(_ctl.Run(() => sim.Execute(new UpgradeInfraCommand())) && sim.State.InfraLevel == 1, "upgrade de infraestrutura");
             _ctl.Hud.Open(HudPanel.Products);
@@ -140,16 +145,35 @@ namespace Game.Bootstrap.Presentation
             Operations.Complete(sim.State, "ops.testes_automatizados");
             Operations.Record(sim.State, bugs: 1.5, points: 450);
             Check(Operations.Effects(sim.Config, sim.State).BugFactor < 1, "efeito do projeto concluído");
+            // Três semanas com os canais ligados, para o painel Comercial ter clientes, gasto e CAC reais.
+            _ctl.SetSpeed(0);
+            sim.AdvanceDays(21);
+            Check(sim.State.Clients.Count > 0 && sim.State.Clients.TrueForAll(c => c.PlanId != "plano.basico"), $"clientes só dos planos à venda ({sim.State.Clients.Count})");
+            var adStats = Commercial.FindStats(sim.State, Commercial.Ads);
+            Check(adStats != null && adStats.SpentTotalCents > 0, "gasto de anúncios atribuído ao canal");
             var fronts = new[] { GameHud.InvestFront.Operations, GameHud.InvestFront.Commercial, GameHud.InvestFront.People };
             for (int i = 0; i < fronts.Length; i++)
             {
                 _ctl.Hud.OpenInvestments(fronts[i]);
                 yield return Wait(0.6f);
                 yield return Shot($"{16 + i}-investir-{fronts[i].ToString().ToLowerInvariant()}");
+                if (fronts[i] != GameHud.InvestFront.Commercial) continue;
+                // A frente Comercial é longa: fotografa o meio e o fim.
+                _ctl.Hud.ScrollPanelTo(0.5f);
+                yield return Wait(0.3f);
+                yield return Shot("17b-investir-commercial-meio");
+                _ctl.Hud.ScrollPanelTo(1f);
+                yield return Wait(0.3f);
+                yield return Shot("17c-investir-commercial-fim");
+                _ctl.Hud.ScrollPanelTo(0f);
             }
             _ctl.Hud.Open(HudPanel.None);
 
             long savedAt = sim.State.NowMinutes;
+            // As três semanas acima podem concluir o projeto: a checagem compara com o estado salvo.
+            var savedProjects = string.Join(",", sim.State.CompletedProjects);
+            bool projectInDevelopment = Operations.IsInDevelopment(sim.State, "ops.base_conhecimento");
+            Check(projectInDevelopment || Operations.IsDone(sim.State, "ops.base_conhecimento"), $"projeto de operação {(projectInDevelopment ? "em andamento" : "concluído")} após três semanas");
             _ctl.SetSpeed(0);
             _ctl.SaveGame();
             _ctl.ReturnToMenu(save: false);
@@ -158,15 +182,18 @@ namespace Game.Bootstrap.Presentation
             _ctl.ContinueGame();
             Check(_ctl.Simulation != null && _ctl.Simulation.State.NowMinutes == savedAt, "carregou o save no mesmo instante");
             Check(_ctl.Simulation != null && _ctl.Simulation.State.OfficeTier == 1, "save preserva o escritório");
-            Check(_ctl.Simulation != null && _ctl.Simulation.State.InfraLevel == 1 && _ctl.Simulation.State.MarketingCampaignId == "mkt.digital",
-                "save preserva infraestrutura e campanha");
+            Check(_ctl.Simulation != null && _ctl.Simulation.State.InfraLevel == 1 && _ctl.Simulation.State.AdBudgetLevel == 2
+                  && _ctl.Simulation.State.AccountantPartnership && _ctl.Simulation.State.FairRegistrations.Count == 1
+                  && _ctl.Simulation.State.OfferedPlans.Contains("plano.empresarial") && !_ctl.Simulation.State.OfferedPlans.Contains("plano.basico"),
+                "save preserva infraestrutura, canais, feira e planos");
             var loaded = _ctl.Simulation?.State;
             Check(loaded != null && loaded.FounderFocus == FounderFocus.Support && loaded.MonthlySignupLimit == 5
                   && loaded.LoanInstallmentsLeft > 0 && loaded.Employees.Exists(e => e.IsIntern)
                   && loaded.Tasks.Exists(t => t.Id == outsourcedId && t.OutsourcedUntilMinutes > 0),
                 "save preserva foco, limite, estagiário, freela e empréstimo");
             Check(loaded != null && loaded.CompletedProjects.Contains("ops.testes_automatizados")
-                  && Operations.IsInDevelopment(loaded, "ops.base_conhecimento") && loaded.Operations.Total.PointsSaved >= 450,
+                  && string.Join(",", loaded.CompletedProjects) == savedProjects
+                  && Operations.IsInDevelopment(loaded, "ops.base_conhecimento") == projectInDevelopment && loaded.Operations.Total.PointsSaved >= 450,
                 "save preserva projetos de operação e relatório");
             yield return Wait(1f);
 

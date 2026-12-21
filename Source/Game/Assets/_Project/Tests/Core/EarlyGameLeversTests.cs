@@ -30,7 +30,7 @@ namespace Game.Core.Tests
         private static SimulationConfig QuietConfig() => new SimulationConfig
         {
             BaseDailyLeadChance = 0,
-            LeadChancePerReputation = 0,
+            LeadChancePerReputation = 0, ReferralLeadsPerSatisfiedClient = 0,
             BugBaseDailyChance = 0,
             BugChancePerClient = 0,
             TicketDailyChancePerClient = 0,
@@ -136,7 +136,7 @@ namespace Game.Core.Tests
 
             sim.AdvanceDays(27); // até 31/01 00:00
             Assert.That(s.Clients.Count, Is.EqualTo(2));
-            Assert.That(s.WaitlistCount, Is.EqualTo(5));
+            Assert.That(s.Waitlist.Count, Is.EqualTo(5));
             int lostBefore = s.WaitlistLostAccumulator;
             Assert.That(lostBefore, Is.GreaterThan(0), "Com a fila cheia, os interessados vão embora.");
             Assert.That(gaveUp, Is.Empty, "As perdas só viram reputação na virada do mês.");
@@ -149,11 +149,11 @@ namespace Game.Core.Tests
             Assert.That(s.WaitlistLostAccumulator, Is.EqualTo((lostBefore + 2) % per));
             Assert.That(s.Clients.Count, Is.EqualTo(4), "A fila entra primeiro: 2 vagas do novo mês.");
             Assert.That(s.SignupsThisMonth, Is.EqualTo(2));
-            Assert.That(s.WaitlistCount, Is.EqualTo(2), "3 que ficaram − 2 admitidos + 1 interessado do dia.");
+            Assert.That(s.Waitlist.Count, Is.EqualTo(2), "3 que ficaram − 2 admitidos + 1 interessado do dia.");
 
             Assert.That(sim.Execute(new SetSignupLimitCommand(0)).Success, Is.True);
             sim.AdvanceDays(1);
-            Assert.That(s.WaitlistCount, Is.Zero, "Sem limite, a fila toda entra.");
+            Assert.That(s.Waitlist.Count, Is.Zero, "Sem limite, a fila toda entra.");
         }
 
         // ---------- estágio ----------
@@ -314,7 +314,7 @@ namespace Game.Core.Tests
             s.CashCents = Rich;
             sim.Execute(new SetFounderFocusCommand(FounderFocus.Support));
             sim.Execute(new SetSignupLimitCommand(7));
-            s.WaitlistCount = 3;
+            for (int i = 0; i < 3; i++) s.Waitlist.Add(new WaitingLeadState { ChannelId = Commercial.Ads });
             s.WaitlistLostAccumulator = 2;
             sim.Execute(new TakeLoanCommand(15_000_00));
             sim.Execute(new HireCandidateCommand(s.Candidates.Single(c => c.IsIntern).Id));
@@ -326,7 +326,7 @@ namespace Game.Core.Tests
 
             Assert.That(loaded.FounderFocus, Is.EqualTo(FounderFocus.Support));
             Assert.That(loaded.MonthlySignupLimit, Is.EqualTo(7));
-            Assert.That(loaded.WaitlistCount, Is.EqualTo(3));
+            Assert.That(loaded.Waitlist.Count, Is.EqualTo(3));
             Assert.That(loaded.WaitlistLostAccumulator, Is.EqualTo(2));
             Assert.That(loaded.LoanBalanceCents, Is.EqualTo(15_000_00));
             Assert.That(loaded.LoanInstallmentCents, Is.EqualTo(s.LoanInstallmentCents));
@@ -378,7 +378,7 @@ namespace Game.Core.Tests
             var s = save.State;
             Assert.That(s.FounderFocus, Is.EqualTo(FounderFocus.Development));
             Assert.That(s.MonthlySignupLimit, Is.Zero);
-            Assert.That(s.WaitlistCount, Is.Zero);
+            Assert.That(s.Waitlist.Count, Is.Zero);
             Assert.That(s.LoanInstallmentsLeft, Is.Zero);
             Assert.That(s.Employees.All(e => !e.IsIntern && e.ContractEndsAtMinutes == 0), Is.True);
             Assert.That(s.Candidates.All(c => !c.IsIntern), Is.True);

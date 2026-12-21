@@ -60,7 +60,8 @@ namespace Game.Core.Systems
             {
                 double clientDelta = delta;
                 if (overdueByClient.TryGetValue(client.Id, out int overdue))
-                    clientDelta -= Math.Min(_config.MaxSatisfactionPenaltyFromTicketsPerDay, overdue * _config.SatisfactionPenaltyPerOverdueTicketPerDay);
+                    clientDelta -= Math.Min(_config.MaxSatisfactionPenaltyFromTicketsPerDay, overdue * _config.SatisfactionPenaltyPerOverdueTicketPerDay)
+                        * Commercial.Plan(_config, client.PlanId).SlaPenaltyFactor;
                 client.Satisfaction = Math.Max(0.0, Math.Min(100.0, client.Satisfaction + clientDelta));
             }
         }

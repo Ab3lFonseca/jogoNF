@@ -105,21 +105,20 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
 - **Freelancer:** paga-se à vista para tirar uma tarefa do Backlog (exceto o MVP), com prazo de entrega; até 3 ao mesmo tempo.
 - **Empréstimo:** capital de giro com limite atrelado à receita, 2,5% ao mês, 12 parcelas no fechamento.
 
-**Produtos e investimentos (2026-12-20, save v4):**
-- **Linhas de produto.** Cada linha é outro documento fiscal. Desenvolver custa caixa na hora e vira tarefa no Backlog. Depois de lançada, a linha traz mais clientes por dia, e os clientes contratam o módulo, que soma na mensalidade: 25% já assinam com ele, e quem tem satisfação ≥ 60 adota aos poucos.
+**Comercial (2026-12-20, save v7):** cada interessado chega por um canal, pertence a um de 5 segmentos (varejo, serviços, indústria, transporte, escritórios contábeis) e quer um de 3 planos (Básico, Pro, Empresarial). O jogador decide quais planos vender, quanto gastar em anúncios, se mantém a parceria com contadores e em quais feiras do ano se inscreve; também pode abrir o canal de ERPs com um projeto da equipe. O painel mostra por canal o custo por cliente (CAC), a receita e em quantos meses ele se paga. Valores em `Plano-Inicio-e-Investimentos.md`, seção 9.
 
-  | Linha | Exige | Custo | Esforço | Módulo/mês | Clientes/dia |
+**Produtos e investimentos (2026-12-20, save v4):**
+- **Linhas de produto.** Cada linha é outro documento fiscal. Desenvolver custa caixa na hora e vira tarefa no Backlog. Depois de lançada, a linha traz interessados dos segmentos que atende, e os clientes contratam o módulo, que soma na mensalidade: 25% já assinam com ele, e quem tem satisfação ≥ 60 adota aos poucos (chance ×2 no segmento atendido, ×0,4 nos outros; o plano Básico não aceita módulos).
+
+  | Linha | Exige | Custo | Esforço | Módulo/mês | Interessados/dia |
   |---|---|---|---|---|---|
-  | NFC-e | Sala comercial | R$ 10.000 | 2.000 | +R$ 90 | +0,10 |
-  | NFS-e Nacional | Sala comercial | R$ 12.000 | 2.200 | +R$ 80 | +0,15 |
-  | CT-e | Escritório | R$ 30.000 | 3.500 | +R$ 150 | +0,20 |
-  | MDF-e | Escritório + CT-e | R$ 15.000 | 1.500 | +R$ 70 | +0,05 |
-  | SPED / EFD ICMS-IPI | Andar corporativo | R$ 60.000 | 6.000 | +R$ 200 | +0,25 |
-  | Apuração IBS/CBS | Andar corporativo | R$ 80.000 | 7.000 | +R$ 180 | +0,30 |
-- **Marketing.** Uma campanha por vez:
-  - anúncios digitais: R$ 4 mil, 30 dias, +0,4 cliente/dia;
-  - parceria com contadores: R$ 12 mil, 60 dias, +0,8 cliente/dia e +1 de reputação;
-  - feira de varejo: R$ 30 mil, 30 dias, +1,5 cliente/dia e +3 de reputação.
+  | NFC-e | Sala comercial | R$ 10.000 | 2.000 | +R$ 90 | +0,06 |
+  | NFS-e Nacional | Sala comercial | R$ 12.000 | 2.200 | +R$ 80 | +0,09 |
+  | CT-e | Escritório | R$ 30.000 | 3.500 | +R$ 150 | +0,12 |
+  | MDF-e | Escritório + CT-e | R$ 15.000 | 1.500 | +R$ 70 | +0,03 |
+  | SPED / EFD ICMS-IPI | Andar corporativo | R$ 60.000 | 6.000 | +R$ 200 | +0,15 |
+  | Apuração IBS/CBS | Andar corporativo | R$ 80.000 | 7.000 | +R$ 180 | +0,18 |
+- **Marketing.** Substituído pelos canais da frente Comercial (save v7, acima).
 - **Treinamento.** R$ 3 mil por curso dá +6 de habilidade. Cada pessoa pode fazer um curso a cada 60 dias.
 - **Infraestrutura.** Quatro níveis:
 

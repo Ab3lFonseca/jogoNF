@@ -43,7 +43,7 @@ namespace Game.Core.Tests
                 ClientRequestMonthlyChance = 0,
                 BaseMonthlyChurnChance = 0,
                 BaseDailyLeadChance = 0,
-                LeadChancePerReputation = 0,
+                LeadChancePerReputation = 0, ReferralLeadsPerSatisfiedClient = 0,
             };
         }
 
@@ -100,7 +100,7 @@ namespace Game.Core.Tests
         [Test]
         public void Bugs_OnlyAppearAfterLaunch_AndGrowWithClients()
         {
-            var config = new SimulationConfig { ClientRequestMonthlyChance = 0, BaseDailyLeadChance = 0, LeadChancePerReputation = 0 };
+            var config = new SimulationConfig { ClientRequestMonthlyChance = 0, BaseDailyLeadChance = 0, LeadChancePerReputation = 0, ReferralLeadsPerSatisfiedClient = 0 };
 
             var notLaunched = NewGameFactory.Create(config, 3, "Fiscal Tech", "Fundador");
             notLaunched.Employees[0].Skill = 0; // não lança o MVP

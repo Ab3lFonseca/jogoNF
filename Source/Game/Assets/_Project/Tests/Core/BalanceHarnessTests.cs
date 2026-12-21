@@ -62,7 +62,7 @@ namespace Game.Core.Tests
                     $"  {e.Year}-{e.Month:00}: receita {e.Revenue}, despesas {e.Expenses}, caixa {e.CashAfter}, equipe {s.Employees.Count}, " +
                     $"clientes {s.Clients.Count} (mód. {s.Clients.Sum(c => c.AddOns.Count)}), satisf. {(s.Clients.Count > 0 ? s.Clients.Average(c => c.Satisfaction) : 0):0}, rep {s.Reputation}, " +
                     $"backlog {s.Tasks.Count(t => t.Status != TaskStatus.Done)}, churn {churned}, carga {Workload.Load(sim.Config, s, sim.Now):P0}, " +
-                    $"fora do SLA {overdue}, foco {s.FounderFocus}, limite {s.MonthlySignupLimit}, fila {s.WaitlistCount}, " +
+                    $"fora do SLA {overdue}, foco {s.FounderFocus}, limite {s.MonthlySignupLimit}, fila {s.Waitlist.Count}, " +
                     $"habilidades [{string.Join(" ", s.Employees.Select(x => x.Skill + (x.IsIntern ? "e" : "")))}]");
             });
             sim.Events.Subscribe<BankruptcyDeclared>(e => report.AppendLine($"  {e.OccurredAt}: FALÊNCIA"));
@@ -80,11 +80,15 @@ namespace Game.Core.Tests
             }
             report.AppendLine($"  total: {bugs} bugs, {tickets} chamados, {notes} NTs ({missed} vencidas), {churned} cancelamentos, " +
                               $"{manager.Hires} contratações, {manager.Fires} demissões, {manager.Upgrades} mudanças, tarefas no estado {s.Tasks.Count}");
-            report.AppendLine($"  investimentos: {manager.Lines} linhas, {manager.Campaigns} campanhas, {manager.Trainings} treinos, " +
+            report.AppendLine($"  investimentos: {manager.Lines} linhas, {manager.FairsJoined} feiras, {manager.Trainings} treinos, " +
                               $"{manager.InfraUpgrades} upgrades de infra, {incidents} incidentes; caixa final {new Money(s.CashCents)}");
             report.AppendLine($"  operação: {string.Join(", ", s.CompletedProjects)} | evitados: {s.Operations.Total.TicketsAvoided:0} chamados, " +
                               $"{s.Operations.Total.BugsAvoided:0.0} bugs, {s.Operations.Total.IncidentsAvoided:0.0} incidentes; " +
                               $"{s.Operations.Total.PointsSaved:0} pontos poupados; +{s.Operations.Total.NoteDaysGained} dias de NT");
+            report.AppendLine("  canais: " + string.Join("; ", s.ChannelStats.OrderByDescending(c => c.ClientsTotal).Select(c =>
+                $"{c.ChannelId} {c.ClientsTotal} cli., gasto {new Money(c.SpentTotalCents)}, CAC {(Commercial.CacCents(c) is long cac ? new Money(cac).ToString() : "-")}, receita {new Money(c.RevenueTotalCents)}")));
+            report.AppendLine("  carteira: " + string.Join(", ", s.Clients.GroupBy(c => c.SegmentId).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}")) + " | "
+                + string.Join(", ", s.Clients.GroupBy(c => c.PlanId).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}")) + " | oferece " + string.Join(", ", s.OfferedPlans));
             report.AppendLine($"  1º ano: pior satisfação média {result.WorstYearOneSatisfaction:0}, {result.YearOneChurn} cancelamentos; alavancas: " +
                               $"{manager.InternsHired} estagiários, {manager.Outsourced} freelas, {manager.Loans} empréstimos");
             result.Report = report.ToString();
@@ -126,6 +130,27 @@ namespace Game.Core.Tests
 
             Assert.That(with.WorstYearOneSatisfaction, Is.GreaterThanOrEqualTo(50.0));
             Assert.That(with.State.IsBankrupt, Is.False);
+        }
+
+        /// <summary>
+        /// Taxa de sucesso em muitas partidas, para calibrar sem ajustar a economia a poucas seeds.
+        /// Só relatório: rode com --filter "Name~ManySeeds".
+        /// </summary>
+        [Test, Explicit("Relatório de balanceamento")]
+        public void ManySeeds_Managed_Report()
+        {
+            const int seeds = 40;
+            var results = new HarnessResult[seeds];
+            System.Threading.Tasks.Parallel.For(0, seeds, i => results[i] = RunDetailed((ulong)(i + 1), 3 * 365, managed: true, levers: true));
+            for (int i = 0; i < seeds; i++)
+            {
+                var r = results[i];
+                TestContext.WriteLine($"seed {i + 1}: pior satisf. 1º ano {r.WorstYearOneSatisfaction:0}, churn {r.YearOneChurn}, " +
+                    $"clientes {r.State.Clients.Count}, caixa {new Money(r.State.CashCents)}{(r.State.IsBankrupt ? ", FALÊNCIA" : "")}");
+            }
+            var cash = results.Select(r => r.State.CashCents).OrderBy(c => c).ToList();
+            TestContext.WriteLine($"RESUMO: {results.Count(r => r.State.IsBankrupt)}/{seeds} falências, " +
+                $"{results.Count(r => r.WorstYearOneSatisfaction < 50)}/{seeds} com satisfação < 50 no 1º ano, caixa final mediano {new Money(cash[seeds / 2])}");
         }
 
         [TestCase(1UL)]

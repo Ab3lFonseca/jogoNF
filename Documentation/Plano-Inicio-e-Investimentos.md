@@ -1,4 +1,4 @@
-﻿# Plano: 1º ano e investimentos
+# Plano: 1º ano e investimentos
 
 Data: 2026-12-20. Status: **Fases A e B implementadas** (save v6; resultados nas seções 7 e 8). Fases C–E continuam como proposta.
 
@@ -162,8 +162,8 @@ Cada fase fecha como as anteriores: testes, harness, build, smoke test, play-tes
 
 1. **Investidor com participação:** entra (muda o tom, com metas e pressão) ou fica só empréstimo?
 2. **Papéis de funcionário** (dev, suporte, vendas, devops): entram? Recomendo que sim. É o padrão do gênero e torna o suporte uma escolha de contratação.
-3. **Segmentos de cliente:** entram? Recomendo que sim, porque é o que dá sentido conjunto a produtos e marketing.
-4. **Preço ajustável pelo jogador:** entra? Recomendo que sim, com 3 planos fixos em vez de preço livre, por ser mais fácil de balancear.
+3. **Segmentos de cliente:** decidido em 2026-12-20: entram os 5 da seção 4.1. Ver seção 9.
+4. **Preço:** decidido em 2026-12-20: 3 planos com preço fixo; o jogador escolhe quais vender. Ver seção 9.
 
 ## 7. Fase A: resultado (2026-12-20)
 
@@ -228,3 +228,67 @@ Fatores se combinam por produto (base + portal = 0,80 × 0,85 = −32% de chamad
 - Acompanhamento fiscal não poupa pontos; dá prazo. A estimativa em pontos não o valoriza, então o gestor do harness o compra quando não há outro disponível.
 - O acúmulo de caixa no fim do 3º ano continua (R$ 1,9–3,1 milhões). Os projetos são baratos perto disso; o problema é de sumidouro de dinheiro e fica para as fases C–E.
 - O "avisa antes" do monitoramento (alerta de incidente) não entrou: só os fatores numéricos.
+
+## 9. Fase C: resultado (2026-12-20)
+
+**Implementado (save v7, migração v6→v7):** a frente Comercial do painel Investir. Cada dia tem interessados por canal; cada interessado tem um segmento e um plano desejado, e vira cliente se houver um plano à venda que ele aceite. A campanha única da v4 saiu.
+
+**Segmentos**
+
+| Segmento | Peso no mercado | Mensalidade | Chamados | Quer Básico / Pro / Empresarial |
+|---|---|---|---|---|
+| Varejo | 40% | ×0,90 | ×1,0 | 55 / 40 / 5% |
+| Serviços | 25% | ×0,90 | ×0,8 | 40 / 45 / 15% |
+| Indústria | 15% | ×1,50 | ×1,3 | 10 / 50 / 40% |
+| Transporte | 8% | ×1,20 | ×1,1 | 20 / 50 / 30% |
+| Escritórios contábeis | 12% | ×1,10 | ×1,2 | 15 / 50 / 35%; na indicação, cada um vale 5 clientes |
+
+**Planos** (o jogador escolhe quais vender; pelo menos um)
+
+| Plano | Mensalidade | Chamados | Atraso no suporte pesa | Observação |
+|---|---|---|---|---|
+| Básico | ×0,60 | ×0,6 | ×0,7 | não aceita módulos |
+| Pro | ×1,10 | ×1,0 | ×1,0 | — |
+| Empresarial | ×1,90 | ×1,7 | ×1,6 | exige reputação 30 para começar a vender |
+
+Quem não encontra o plano que queria leva o melhor abaixo dele. Se só houver mais caros, aceita com 35% de chance por degrau. Tirar o Básico, portanto, traz menos clientes que pagam mais.
+
+**Canais**
+
+| Canal | Custo | Interessados | Regra |
+|---|---|---|---|
+| Orgânico | — | 0,15 + 0,009 × reputação por dia | mistura do mercado |
+| Indicação | — | até 0,3/dia (satura) | só clientes com satisfação ≥ 75 |
+| Anúncios | R$ 1, 3, 8 ou 20 mil/mês | 2,1 / 5,6 / 11,4 / 16,5 por mês | rendimento decrescente: R$ 473 a R$ 1.210 por interessado |
+| Contadores | R$ 4 mil/mês | 0,22/dia | parceria que pode ser encerrada |
+| Feiras | R$ 12, 20 e 35 mil | 0,9 / 1,0 / 1,3 por dia, por 30 dias | 16/03, 15/06 e 14/09; inscrição até 7 dias antes; +1, +2 e +3 de reputação |
+| Integração com ERPs | R$ 20 mil + R$ 1.500/mês | 0,15/dia | projeto de 2.000 pontos; exige Escritório |
+| Linhas de produto | — | 0,03 a 0,18/dia por linha | traz só os segmentos que a linha atende |
+| Fundador em vendas | tempo dele | 0,3/dia | já existia (Fase A) |
+
+- Anúncios e parceria são lançados por dia de uso e pagos no fechamento. Desligar na véspera não escapa da conta.
+- O painel mostra, por canal: ritmo atual, clientes trazidos, gasto, CAC, receita e em quantos meses se paga. "Se paga" compara o CAC com a mensalidade sem imposto e **não desconta o custo de atender**.
+- Módulos: o segmento que a linha atende contrata com o dobro da chance; os outros, com 0,4×.
+
+**Harness, 40 seeds, 3 anos** (relatório sob demanda `ManySeeds_Managed_Report`)
+
+| Medida | Fase B | Fase C |
+|---|---|---|
+| Falências | 2 | 0 |
+| Satisfação média abaixo de 50 em algum dia do 1º ano | 6 | 3 |
+| Caixa final mediano | R$ 3,13 milhões | R$ 3,07 milhões |
+
+A comparação não é só da economia: o gestor automático também mudou. Ele demitia comparando o caixa com o custo bruto e afundava empresas perto do equilíbrio; agora compara com o prejuízo do mês. Parte da melhora nas falências pode vir daí.
+
+**1º ano nas 5 seeds do teste:** com as alavancas, pior satisfação média de 70 a 74 e 4 a 16 cancelamentos; sem elas, 5 a 12 e 45 a 91 cancelamentos.
+
+**Uso dos canais (3 anos, 5 seeds):** todos foram usados. CAC realizado: ERPs R$ 594–746, contadores R$ 511–643, feiras R$ 588–746, anúncios R$ 1.036–1.216. No 1º ano o gestor quase não usa canal pago: o caixa vai para equipe e infraestrutura, e a carteira cresce por orgânico e indicação.
+
+**Calibração:** a primeira versão dobrava a carteira do 2º ano e terminava com R$ 9,8 a 10,5 milhões, porque os canais novos somavam por cima do orgânico, que já embutia parte da indicação. O orgânico caiu de 0,012 para 0,009 por ponto de reputação e o bônus das linhas caiu 40%. O teto de chamados por dia subiu de 20 para 100, para não esconder a demanda de carteiras grandes.
+
+**Limitações e o que ficou de fora:**
+- Cliente antigo mantém plano e mensalidade: não há mudança de plano nem reajuste.
+- Ligar e desligar planos é grátis e imediato.
+- Equipe de vendas depende de papéis de funcionário (Fase D).
+- O caixa continua acumulando no 3º ano, no mesmo nível da Fase B. Marketing não é o sumidouro que faltava.
+- Pesos e preços são suposições de jogo, não dados de mercado.

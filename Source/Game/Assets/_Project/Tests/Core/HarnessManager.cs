@@ -15,7 +15,10 @@ namespace Game.Core.Tests
     {
         /// <summary>Meses de custo fixo que o gestor quer em caixa antes de aumentar a folha.</summary>
         private const int RunwayMonthsToGrow = 3;
-        private const int RunwayMonthsToCut = 1;
+        /// <summary>Meses de prejuízo no ritmo atual que o caixa ainda cobre; abaixo disso, corta a folha.</summary>
+        private const int LossMonthsToCut = 2;
+        /// <summary>Meses de custo fixo que precisam sobrar em gastos obrigatórios (infraestrutura, contratação que já se paga).</summary>
+        private const int MinRunwayMonths = 1;
         /// <summary>Meses de custo fixo que precisam sobrar depois de um investimento opcional.</summary>
         private const int RunwayMonthsAfterInvestment = 4;
         /// <summary>Fração da capacidade da infraestrutura em que o gestor já migra.</summary>
@@ -26,7 +29,7 @@ namespace Game.Core.Tests
         public int Fires { get; private set; }
         public int Upgrades { get; private set; }
         public int Lines { get; private set; }
-        public int Campaigns { get; private set; }
+        public int FairsJoined { get; private set; }
         public int Trainings { get; private set; }
         public int InfraUpgrades { get; private set; }
         public int OperationProjects { get; private set; }
@@ -102,7 +105,9 @@ namespace Game.Core.Tests
             var config = sim.Config;
             long monthly = FinanceSystem.ProjectedMonthlyCosts(config, s).Cents;
 
-            if (s.CashCents < monthly * RunwayMonthsToCut)
+            // Compara com o prejuízo, não com o custo bruto: empresa perto do equilíbrio não precisa demitir.
+            long monthlyLoss = monthly - (long)(s.Clients.Sum(c => c.MonthlyFeeCents) * (1.0 - config.RevenueTaxRate));
+            if (s.CashCents < monthlyLoss * LossMonthsToCut)
             {
                 var weakest = s.Employees.Where(e => !e.IsFounder).OrderBy(e => e.Skill).FirstOrDefault();
                 if (weakest != null && sim.Execute(new FireEmployeeCommand(weakest.Id)).Success) Fires++;
@@ -139,17 +144,51 @@ namespace Game.Core.Tests
 
             TryStartOperationProject(sim, reserve);
 
-            if (ClientSystem.ActiveCampaign(config, s, sim.Now) == null && s.Product.IsMarketReady)
-            {
-                var campaign = config.MarketingCampaigns.Where(c => s.CashCents - c.CostCents >= reserve * 2)
-                    .OrderByDescending(c => c.CostCents).FirstOrDefault();
-                if (campaign != null && sim.Execute(new LaunchMarketingCommand(campaign.Id)).Success) Campaigns++;
-            }
+            ManageCommercial(sim, reserve);
 
             foreach (var e in s.Employees.Where(e => e.Skill < 90 && sim.CanTrainNow(e)).OrderBy(e => e.Skill))
             {
                 if (s.CashCents - config.TrainingCostCents < reserve) break;
                 if (sim.Execute(new TrainEmployeeCommand(e.Id)).Success) Trainings++;
+            }
+        }
+
+        /// <summary>
+        /// Comercial: com carga alta, corta os anúncios, a parceria e o plano mais barato (receita por ponto de
+        /// trabalho); com folga de carga e de caixa, põe até 10% da receita em anúncios, assina a parceria e vai a feiras.
+        /// </summary>
+        private void ManageCommercial(Simulation sim, long reserve)
+        {
+            var s = sim.State;
+            var config = sim.Config;
+            if (!s.Product.IsMarketReady) return;
+            double load = Workload.Load(config, s, sim.Now);
+
+            foreach (var plan in config.PricingPlans.Where(p => p.RequiredReputation > 0 && !s.OfferedPlans.Contains(p.Id)).ToList())
+                sim.Execute(new SetPlanOfferedCommand(plan.Id, true));
+            string cheapest = config.PricingPlans[0].Id;
+            if (load > CapLoad) sim.Execute(new SetPlanOfferedCommand(cheapest, false));
+            else if (load < UncapLoad) sim.Execute(new SetPlanOfferedCommand(cheapest, true));
+
+            if (load > CapLoad || s.CashCents < reserve)
+            {
+                sim.Execute(new SetAdBudgetCommand(0));
+                sim.Execute(new SetAccountantPartnershipCommand(false));
+                return;
+            }
+            if (load >= UncapLoad) return; // carga no meio: mantém o que está ligado
+            long revenue = s.Clients.Sum(c => c.MonthlyFeeCents);
+            int level = 0;
+            for (int i = 0; i < config.AdMonthlyBudgetsCents.Count; i++)
+                if (config.AdMonthlyBudgetsCents[i] <= revenue / 10) level = i;
+            sim.Execute(new SetAdBudgetCommand(level));
+            if (config.AccountantPartnershipMonthlyCents <= revenue / 10) sim.Execute(new SetAccountantPartnershipCommand(true));
+            foreach (var fair in config.Fairs)
+            {
+                if (s.CashCents - fair.CostCents < reserve * 2) continue;
+                // Só reserva perto da data: dinheiro parado meses antes faria falta.
+                if (Commercial.NextFairStart(config, fair, sim.Now).TotalMinutes - s.NowMinutes > 45L * GameTime.MinutesPerDay) continue;
+                if (sim.Execute(new RegisterFairCommand(fair.Id)).Success) FairsJoined++;
             }
         }
 
@@ -180,7 +219,7 @@ namespace Game.Core.Tests
             int next = s.InfraLevel + 1;
             if (next >= config.InfraLevels.Count) return;
             if (s.Clients.Count < InfrastructureSystem.Level(config, s).ClientCapacity * InfraHeadroom) return;
-            if (s.CashCents < config.InfraLevels[next].UpgradeCostCents + monthly * RunwayMonthsToCut) return;
+            if (s.CashCents < config.InfraLevels[next].UpgradeCostCents + monthly * MinRunwayMonths) return;
             if (sim.Execute(new UpgradeInfraCommand()).Success) InfraUpgrades++;
         }
 
@@ -202,7 +241,7 @@ namespace Game.Core.Tests
             long costAfter = monthly + CandidateMonthlyCost(config, best);
             // Se a receita já paga a folha com a contratação, basta 1 mês de reserva; senão, 3.
             long netRevenue = (long)(s.Clients.Sum(c => c.MonthlyFeeCents) * (1 - config.RevenueTaxRate));
-            int runway = UsesLevers && netRevenue >= costAfter ? RunwayMonthsToCut : RunwayMonthsToGrow;
+            int runway = UsesLevers && netRevenue >= costAfter ? MinRunwayMonths : RunwayMonthsToGrow;
             if (s.CashCents < costAfter * runway + config.RecruitmentCostCents) return;
 
             if (s.Employees.Count >= sim.OfficeCapacity)

@@ -18,6 +18,7 @@ namespace Game.Infrastructure.Save
             serializer.RegisterMigration(3, V3ToV4);
             serializer.RegisterMigration(4, V4ToV5);
             serializer.RegisterMigration(5, V5ToV6);
+            serializer.RegisterMigration(6, V6ToV7);
         }
 
         /// <summary>
@@ -143,6 +144,62 @@ namespace Game.Infrastructure.Save
             if (state["CompletedProjects"] == null) state["CompletedProjects"] = new JArray();
             if (state["Operations"] == null)
                 state["Operations"] = JObject.FromObject(new OperationsReport());
+        }
+
+        /// <summary>
+        /// v6 → v7: clientes ganham segmento, plano e canal padrão (a mensalidade não muda); passam a ser oferecidos
+        /// os planos do início de jogo; a fila de espera vira lista. A campanha única em andamento vira os contatos
+        /// de uma feira até a mesma data, para não perder o que já foi pago.
+        /// </summary>
+        public static void V6ToV7(JObject root)
+        {
+            if (!(root["State"] is JObject state)) throw new Core.Save.SaveFormatException("Save v6 sem estado.");
+            long now = state["NowMinutes"]?.Value<long>() ?? 0;
+
+            int clientCount = 0;
+            if (state["Clients"] is JArray clients)
+                foreach (var c in clients)
+                {
+                    if (!(c is JObject client)) continue;
+                    clientCount++;
+                    if (client["SegmentId"] == null) client["SegmentId"] = "seg.varejo";
+                    if (client["PlanId"] == null) client["PlanId"] = "plano.pro";
+                    if (client["ChannelId"] == null) client["ChannelId"] = "canal.organico";
+                }
+
+            if (state["OfferedPlans"] == null) state["OfferedPlans"] = new JArray("plano.basico", "plano.pro");
+            if (state["AdBudgetLevel"] == null) state["AdBudgetLevel"] = 0;
+            if (state["AccountantPartnership"] == null) state["AccountantPartnership"] = false;
+            if (state["MarketingAccruedCents"] == null) state["MarketingAccruedCents"] = 0;
+
+            if (state["ChannelStats"] == null)
+            {
+                var stats = new JArray();
+                if (clientCount > 0)
+                    stats.Add(new JObject { ["ChannelId"] = "canal.organico", ["ClientsTotal"] = clientCount });
+                state["ChannelStats"] = stats;
+            }
+
+            if (state["Waitlist"] == null)
+            {
+                var waitlist = new JArray();
+                int waiting = state["WaitlistCount"]?.Value<int>() ?? 0;
+                for (int i = 0; i < waiting; i++)
+                    waitlist.Add(new JObject { ["ChannelId"] = "canal.organico", ["SegmentId"] = "seg.varejo", ["PlanId"] = "plano.pro" });
+                state["Waitlist"] = waitlist;
+            }
+            state.Remove("WaitlistCount");
+
+            if (state["FairRegistrations"] == null)
+            {
+                var fairs = new JArray();
+                long endsAt = state["MarketingEndsAtMinutes"]?.Value<long>() ?? 0;
+                if (!string.IsNullOrEmpty(state["MarketingCampaignId"]?.Value<string>()) && endsAt > now)
+                    fairs.Add(new JObject { ["FairId"] = "feira.varejo", ["StartsAtMinutes"] = now, ["EndsAtMinutes"] = endsAt });
+                state["FairRegistrations"] = fairs;
+            }
+            state.Remove("MarketingCampaignId");
+            state.Remove("MarketingEndsAtMinutes");
         }
 
         /// <summary>O enum é gravado como texto (StringEnumConverter), mas aceita número por robustez.</summary>

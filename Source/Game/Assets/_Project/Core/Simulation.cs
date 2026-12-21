@@ -211,29 +211,73 @@ namespace Game.Core
             if (reason != null) return CommandResult.Fail(reason, command.ProjectId);
 
             _state.CashCents -= project.CostCents;
+            if (!string.IsNullOrEmpty(project.ChannelId)) Commercial.RecordSpend(_state, project.ChannelId, project.CostCents);
             var task = Backlog.Add(_state, Events, Now, project.Id, TaskKind.Feature, project.DevelopmentEffort);
             PublishNow(new OperationProjectStarted(Now, project.Id, task.Id, new Money(project.CostCents)));
             _logger.Info($"[Operação] Projeto {project.Id} iniciado ({project.DevelopmentEffort} pontos).");
             return CommandResult.Ok();
         }
 
-        /// <summary>Lança uma campanha de marketing. Só uma por vez; reputação de marca entra na hora.</summary>
-        public CommandResult Execute(LaunchMarketingCommand command)
+        /// <summary>Muda a verba mensal de anúncios. É cobrada por dia de uso, no fechamento do mês.</summary>
+        public CommandResult Execute(SetAdBudgetCommand command)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
             if (_state.IsBankrupt) return CommandResult.Fail("game.over");
-            var campaign = _config.MarketingCampaigns.Find(c => c.Id == command.CampaignId);
-            if (campaign == null) return CommandResult.Fail("campaign.unknown", command.CampaignId);
-            if (!_state.Product.IsMarketReady) return CommandResult.Fail("product.not_ready");
-            if (ClientSystem.ActiveCampaign(_config, _state, Now) != null) return CommandResult.Fail("campaign.active");
-            if (_state.CashCents < campaign.CostCents) return CommandResult.Fail("cash.insufficient");
+            if (command.Level < 0 || command.Level >= _config.AdMonthlyBudgetsCents.Count) return CommandResult.Fail("ads.invalid_level", $"Nível {command.Level}");
+            if (command.Level > 0 && !_state.Product.IsMarketReady) return CommandResult.Fail("product.not_ready");
+            if (_state.AdBudgetLevel == command.Level) return CommandResult.Ok();
+            _state.AdBudgetLevel = command.Level;
+            _logger.Info($"[Comercial] Verba de anúncios: {new Money(Commercial.AdBudgetCents(_config, command.Level))}/mês.");
+            return CommandResult.Ok();
+        }
 
-            _state.CashCents -= campaign.CostCents;
-            _state.MarketingCampaignId = campaign.Id;
-            _state.MarketingEndsAtMinutes = _state.NowMinutes + (long)campaign.DurationDays * GameTime.MinutesPerDay;
-            _state.Reputation = Math.Min(100, _state.Reputation + campaign.ReputationGain);
-            PublishNow(new MarketingCampaignStarted(Now, campaign.Id, new GameTime(_state.MarketingEndsAtMinutes), new Money(campaign.CostCents)));
-            _logger.Info($"[Marketing] Campanha {campaign.Id} até {new GameTime(_state.MarketingEndsAtMinutes)}.");
+        /// <summary>Começa ou encerra a parceria com contadores. Cobrada por dia de uso, no fechamento do mês.</summary>
+        public CommandResult Execute(SetAccountantPartnershipCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            if (command.Active && !_state.Product.IsMarketReady) return CommandResult.Fail("product.not_ready");
+            if (_state.AccountantPartnership == command.Active) return CommandResult.Ok();
+            _state.AccountantPartnership = command.Active;
+            _logger.Info($"[Comercial] Parceria com contadores {(command.Active ? "iniciada" : "encerrada")}.");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Paga a inscrição na próxima edição de uma feira.</summary>
+        public CommandResult Execute(RegisterFairCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            var fair = Commercial.FindFair(_config, command.FairId);
+            string reason = Commercial.FairBlockReason(_config, _state, fair, Now);
+            if (reason != null) return CommandResult.Fail(reason, command.FairId);
+
+            var start = Commercial.NextFairStart(_config, fair, Now);
+            _state.CashCents -= fair.CostCents;
+            _state.FairRegistrations.Add(new FairRegistrationState
+            {
+                FairId = fair.Id,
+                StartsAtMinutes = start.TotalMinutes,
+                EndsAtMinutes = start.TotalMinutes + (long)fair.LeadDays * GameTime.MinutesPerDay,
+            });
+            Commercial.RecordSpend(_state, Commercial.Fairs, fair.CostCents);
+            PublishNow(new FairRegistered(Now, fair.Id, start, new Money(fair.CostCents)));
+            _logger.Info($"[Comercial] Inscrição em {fair.Id}, {start}, por {new Money(fair.CostCents)}.");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Passa a oferecer ou deixa de oferecer um plano a clientes novos. Quem já assinou mantém o seu.</summary>
+        public CommandResult Execute(SetPlanOfferedCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            string reason = Commercial.PlanBlockReason(_config, _state, command.PlanId, command.Offered);
+            if (reason != null) return CommandResult.Fail(reason, command.PlanId);
+            if (_state.OfferedPlans.Contains(command.PlanId) == command.Offered) return CommandResult.Ok();
+
+            if (command.Offered) _state.OfferedPlans.Add(command.PlanId);
+            else _state.OfferedPlans.Remove(command.PlanId);
+            _logger.Info($"[Comercial] Plano {command.PlanId} {(command.Offered ? "oferecido" : "retirado")}.");
             return CommandResult.Ok();
         }
 
@@ -455,10 +499,35 @@ namespace Game.Core
         public StartOperationProjectCommand(string projectId) => ProjectId = projectId;
     }
 
-    public sealed class LaunchMarketingCommand
+    public sealed class SetAdBudgetCommand
     {
-        public string CampaignId { get; }
-        public LaunchMarketingCommand(string campaignId) => CampaignId = campaignId;
+        /// <summary>Índice em <c>SimulationConfig.AdMonthlyBudgetsCents</c>; 0 desliga.</summary>
+        public int Level { get; }
+        public SetAdBudgetCommand(int level) => Level = level;
+    }
+
+    public sealed class SetAccountantPartnershipCommand
+    {
+        public bool Active { get; }
+        public SetAccountantPartnershipCommand(bool active) => Active = active;
+    }
+
+    public sealed class RegisterFairCommand
+    {
+        public string FairId { get; }
+        public RegisterFairCommand(string fairId) => FairId = fairId;
+    }
+
+    public sealed class SetPlanOfferedCommand
+    {
+        public string PlanId { get; }
+        public bool Offered { get; }
+
+        public SetPlanOfferedCommand(string planId, bool offered)
+        {
+            PlanId = planId;
+            Offered = offered;
+        }
     }
 
     public sealed class TrainEmployeeCommand

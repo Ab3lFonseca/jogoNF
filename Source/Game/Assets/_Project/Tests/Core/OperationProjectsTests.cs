@@ -30,7 +30,7 @@ namespace Game.Core.Tests
         private static SimulationConfig Quiet() => new SimulationConfig
         {
             BaseDailyLeadChance = 0,
-            LeadChancePerReputation = 0,
+            LeadChancePerReputation = 0, ReferralLeadsPerSatisfiedClient = 0,
             BugBaseDailyChance = 0,
             BugChancePerClient = 0,
             TicketDailyChancePerClient = 0,

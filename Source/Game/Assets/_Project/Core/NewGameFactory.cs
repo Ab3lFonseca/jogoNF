@@ -24,6 +24,8 @@ namespace Game.Core
                 Reputation = config.StartingReputation,
             };
             state.Product.Name = "emissor_nfe";
+            foreach (var plan in config.PricingPlans)
+                if (plan.OfferedAtStart) state.OfferedPlans.Add(plan.Id);
 
             state.Employees.Add(new EmployeeState
             {

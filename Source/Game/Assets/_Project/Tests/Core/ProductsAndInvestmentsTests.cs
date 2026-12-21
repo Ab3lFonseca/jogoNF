@@ -12,7 +12,7 @@ using NUnit.Framework;
 
 namespace Game.Core.Tests
 {
-    /// <summary>Linhas de produto, marketing, treinamento e infraestrutura (esquema v4).</summary>
+    /// <summary>Linhas de produto, treinamento e infraestrutura (esquema v4).</summary>
     public class ProductsAndInvestmentsTests
     {
         private const long Rich = 10_000_000_00;
@@ -34,7 +34,7 @@ namespace Game.Core.Tests
             return new SimulationConfig
             {
                 BaseDailyLeadChance = 0,
-                LeadChancePerReputation = 0,
+                LeadChancePerReputation = 0, ReferralLeadsPerSatisfiedClient = 0,
                 BugBaseDailyChance = 0,
                 BugChancePerClient = 0,
                 TicketDailyChancePerClient = 0,
@@ -97,6 +97,8 @@ namespace Game.Core.Tests
             config.BaseDailyLeadChance = 1;
             config.AddOnChanceAtSigning = 1;
             config.AddOnDailyAdoptionChance = 1;
+            config.AddOnFactorOtherSegment = 1;
+            foreach (var p in config.PricingPlans) p.AllowsAddOns = true;
             var sim = MarketReady(config, out var s, clients: 2);
             s.Clients[1].Satisfaction = 30; // insatisfeito não compra módulo
             s.Product.Features.Add("linha.nfce");
@@ -111,44 +113,8 @@ namespace Game.Core.Tests
             Assert.That(s.Clients[1].MonthlyFeeCents, Is.EqualTo(200_00));
             var signed = s.Clients.Skip(existing).ToList();
             Assert.That(signed, Is.Not.Empty);
-            Assert.That(signed.All(c => c.AddOns.Contains("linha.nfce") && c.MonthlyFeeCents >= config.MinClientMonthlyFeeCents + line.AddOnFeeCents), Is.True);
+            Assert.That(signed.All(c => c.AddOns.Contains("linha.nfce") && c.MonthlyFeeCents > line.AddOnFeeCents), Is.True);
             Assert.That(ProductLines.Adopt(s.Clients[0], line), Is.False, "Adoção é idempotente.");
-        }
-
-        [Test]
-        public void Marketing_AddsLeadsWhileActive_ThenExpires()
-        {
-            var config = QuietConfig();
-            var digital = config.MarketingCampaigns.Single(c => c.Id == "mkt.digital");
-            digital.ExtraLeadsPerDay = 2;
-            digital.DurationDays = 3;
-
-            var fresh = new Simulation(NewGameFactory.Create(config, 1, "X", "F"), config);
-            Assert.That(fresh.Execute(new LaunchMarketingCommand("mkt.digital")).ErrorCode, Is.EqualTo("product.not_ready"));
-
-            var sim = MarketReady(config, out var s);
-            s.CashCents = Rich;
-            Assert.That(sim.Execute(new LaunchMarketingCommand("mkt.nada")).ErrorCode, Is.EqualTo("campaign.unknown"));
-            Assert.That(sim.Execute(new LaunchMarketingCommand("mkt.digital")).Success, Is.True);
-            Assert.That(s.CashCents, Is.EqualTo(Rich - digital.CostCents));
-            Assert.That(sim.Execute(new LaunchMarketingCommand("mkt.feira")).ErrorCode, Is.EqualTo("campaign.active"));
-
-            int signed = 0;
-            bool ended = false;
-            int signedAfterEnd = 0;
-            sim.Events.Subscribe<ClientSigned>(_ => { signed++; if (ended) signedAfterEnd++; });
-            sim.Events.Subscribe<MarketingCampaignEnded>(_ => ended = true);
-            sim.AdvanceDays(10);
-
-            Assert.That(ended, Is.True);
-            Assert.That(signed, Is.InRange(4, 6), "2 por dia durante a campanha (2 ou 3 viradas de dia).");
-            Assert.That(signed % 2, Is.Zero);
-            Assert.That(signedAfterEnd, Is.Zero);
-            Assert.That(s.MarketingCampaignId, Is.Empty);
-
-            int rep = s.Reputation;
-            Assert.That(sim.Execute(new LaunchMarketingCommand("mkt.feira")).Success, Is.True);
-            Assert.That(s.Reputation, Is.EqualTo(rep + config.MarketingCampaigns.Single(c => c.Id == "mkt.feira").ReputationGain));
         }
 
         [Test]
@@ -224,8 +190,6 @@ namespace Game.Core.Tests
             var sim = MarketReady(config, out var s, clients: 1);
             s.Clients[0].AddOns.Add("linha.nfse");
             s.InfraLevel = 2;
-            s.MarketingCampaignId = "mkt.contadores";
-            s.MarketingEndsAtMinutes = s.NowMinutes + 100;
             s.Employees[0].LastTrainedAtMinutes = 42;
 
             var serializer = new JsonSaveSerializer();
@@ -233,8 +197,6 @@ namespace Game.Core.Tests
 
             Assert.That(loaded.Clients[0].AddOns, Is.EqualTo(new[] { "linha.nfse" }));
             Assert.That(loaded.InfraLevel, Is.EqualTo(2));
-            Assert.That(loaded.MarketingCampaignId, Is.EqualTo("mkt.contadores"));
-            Assert.That(loaded.MarketingEndsAtMinutes, Is.EqualTo(s.MarketingEndsAtMinutes));
             Assert.That(loaded.Employees[0].LastTrainedAtMinutes, Is.EqualTo(42));
         }
 
@@ -269,8 +231,7 @@ namespace Game.Core.Tests
             Assert.That(save.SchemaVersion, Is.EqualTo(SaveGame.CurrentSchemaVersion));
             var s = save.State;
             Assert.That(s.InfraLevel, Is.Zero);
-            Assert.That(s.MarketingCampaignId, Is.Empty);
-            Assert.That(s.MarketingEndsAtMinutes, Is.Zero);
+            Assert.That(s.FairRegistrations, Is.Empty);
             Assert.That(s.Employees.All(e => e.LastTrainedAtMinutes == EmployeeState.NeverTrained), Is.True);
             Assert.That(s.Clients[0].AddOns, Is.Empty);
             Assert.That(s.Clients[0].MonthlyFeeCents, Is.EqualTo(25_000), "A mensalidade gravada não muda.");

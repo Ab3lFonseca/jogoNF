@@ -44,9 +44,15 @@ namespace Game.Core.Events
         public GameTime OccurredAt { get; }
         public int ClientId { get; }
         public Money MonthlyFee { get; }
+        public string SegmentId { get; }
+        public string PlanId { get; }
+        public string ChannelId { get; }
 
-        public ClientSigned(GameTime at, int clientId, Money monthlyFee)
+        public ClientSigned(GameTime at, int clientId, Money monthlyFee, string segmentId, string planId, string channelId)
         {
+            SegmentId = segmentId;
+            PlanId = planId;
+            ChannelId = channelId;
             OccurredAt = at;
             ClientId = clientId;
             MonthlyFee = monthlyFee;
@@ -224,31 +230,49 @@ namespace Game.Core.Events
         }
     }
 
-    public sealed class MarketingCampaignStarted : IDomainEvent
+    /// <summary>Inscrição paga numa feira; <see cref="StartsAt"/> é o dia dela.</summary>
+    public sealed class FairRegistered : IDomainEvent
     {
         public GameTime OccurredAt { get; }
-        public string CampaignId { get; }
-        public GameTime EndsAt { get; }
+        public string FairId { get; }
+        public GameTime StartsAt { get; }
         public Money Cost { get; }
 
-        public MarketingCampaignStarted(GameTime at, string campaignId, GameTime endsAt, Money cost)
+        public FairRegistered(GameTime at, string fairId, GameTime startsAt, Money cost)
         {
             OccurredAt = at;
-            CampaignId = campaignId;
-            EndsAt = endsAt;
+            FairId = fairId;
+            StartsAt = startsAt;
             Cost = cost;
         }
     }
 
-    public sealed class MarketingCampaignEnded : IDomainEvent
+    public sealed class FairOpened : IDomainEvent
     {
         public GameTime OccurredAt { get; }
-        public string CampaignId { get; }
+        public string FairId { get; }
+        public int ReputationGain { get; }
+        public GameTime LeadsUntil { get; }
 
-        public MarketingCampaignEnded(GameTime at, string campaignId)
+        public FairOpened(GameTime at, string fairId, int reputationGain, GameTime leadsUntil)
         {
             OccurredAt = at;
-            CampaignId = campaignId;
+            FairId = fairId;
+            ReputationGain = reputationGain;
+            LeadsUntil = leadsUntil;
+        }
+    }
+
+    /// <summary>Os contatos da feira acabaram.</summary>
+    public sealed class FairEnded : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string FairId { get; }
+
+        public FairEnded(GameTime at, string fairId)
+        {
+            OccurredAt = at;
+            FairId = fairId;
         }
     }
 

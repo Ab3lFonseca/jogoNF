@@ -140,7 +140,7 @@ namespace Game.Core.Tests
         [Test]
         public void Finance_ChargesPayrollTaxesOnHiresOnly_AndRevenueTax()
         {
-            var config = new SimulationConfig { BaseDailyLeadChance = 0, LeadChancePerReputation = 0 };
+            var config = new SimulationConfig { BaseDailyLeadChance = 0, LeadChancePerReputation = 0, ReferralLeadsPerSatisfiedClient = 0 };
             var sim = NewSim(config, out var state);
             sim.Execute(new HireCandidateCommand(state.Candidates[0].Id));
             var hire = state.Employees.Single(e => !e.IsFounder);
@@ -175,7 +175,7 @@ namespace Game.Core.Tests
             return new SimulationConfig
             {
                 BugBaseDailyChance = 0, BugChancePerClient = 0, ClientRequestMonthlyChance = 0,
-                BaseMonthlyChurnChance = 0, MaxExtraMonthlyChurnChance = 0, BaseDailyLeadChance = 0, LeadChancePerReputation = 0,
+                BaseMonthlyChurnChance = 0, MaxExtraMonthlyChurnChance = 0, BaseDailyLeadChance = 0, LeadChancePerReputation = 0, ReferralLeadsPerSatisfiedClient = 0,
                 TechnicalNoteFirstMinDays = 900, TechnicalNoteFirstMaxDays = 900,
                 TicketDailyChancePerClient = chance,
             };

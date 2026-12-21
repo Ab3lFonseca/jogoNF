@@ -41,17 +41,14 @@ namespace Game.Core.State
 
         /// <summary>Índice em <c>SimulationConfig.InfraLevels</c>: 0 = VPS (esquema v4).</summary>
         public int InfraLevel;
-        /// <summary>Campanha de marketing em andamento; vazio = nenhuma (esquema v4).</summary>
-        public string MarketingCampaignId = string.Empty;
-        public long MarketingEndsAtMinutes;
 
         /// <summary>Onde o fundador põe o tempo dele (esquema v5).</summary>
         public FounderFocus FounderFocus = FounderFocus.Development;
         /// <summary>Máximo de clientes novos por mês; 0 = sem limite (esquema v5).</summary>
         public int MonthlySignupLimit;
         public int SignupsThisMonth;
-        /// <summary>Interessados aguardando vaga por causa do limite de vendas (esquema v5).</summary>
-        public int WaitlistCount;
+        /// <summary>Interessados aguardando vaga por causa do limite de vendas, do mais antigo ao mais novo (esquema v7).</summary>
+        public List<WaitingLeadState> Waitlist = new List<WaitingLeadState>();
         /// <summary>Desistências ainda não convertidas em perda de reputação (esquema v5).</summary>
         public int WaitlistLostAccumulator;
 
@@ -64,6 +61,18 @@ namespace Game.Core.State
         public List<string> CompletedProjects = new List<string>();
         /// <summary>Retorno estimado dos projetos: mês corrente, último mês fechado e acumulado (esquema v6).</summary>
         public OperationsReport Operations = new OperationsReport();
+
+        /// <summary>Planos oferecidos a clientes novos (esquema v7). Quem já é cliente mantém o seu.</summary>
+        public List<string> OfferedPlans = new List<string>();
+        /// <summary>Índice em <c>SimulationConfig.AdMonthlyBudgetsCents</c>: 0 = sem anúncios (esquema v7).</summary>
+        public int AdBudgetLevel;
+        public bool AccountantPartnership;
+        /// <summary>Anúncios e parceria já usados e ainda não pagos; saem do caixa no fechamento (esquema v7).</summary>
+        public long MarketingAccruedCents;
+        /// <summary>Feiras pagas: futuras ou ainda rendendo interessados (esquema v7).</summary>
+        public List<FairRegistrationState> FairRegistrations = new List<FairRegistrationState>();
+        /// <summary>Resultado por canal; um canal só entra quando tem algum número (esquema v7).</summary>
+        public List<ChannelStatsState> ChannelStats = new List<ChannelStatsState>();
 
         public int AllocateId() => NextId++;
     }
@@ -89,6 +98,38 @@ namespace Game.Core.State
         /// <summary>Pontos de trabalho poupados: chamados, bugs e incidentes evitados e entregas mais rápidas.</summary>
         public double PointsSaved;
         public int NoteDaysGained;
+    }
+
+    /// <summary>Interessado na fila de espera. O plano foi aceito na chegada e é honrado mesmo se sair de linha.</summary>
+    [Serializable]
+    public sealed class WaitingLeadState
+    {
+        public string ChannelId = ClientDefaults.ChannelId;
+        public string SegmentId = ClientDefaults.SegmentId;
+        public string PlanId = ClientDefaults.PlanId;
+    }
+
+    [Serializable]
+    public sealed class FairRegistrationState
+    {
+        public string FairId = string.Empty;
+        public long StartsAtMinutes;
+        /// <summary>Fim do período em que os contatos da feira rendem interessados.</summary>
+        public long EndsAtMinutes;
+    }
+
+    /// <summary>Números de um canal: gasto, clientes trazidos e mensalidades que eles já pagaram.</summary>
+    [Serializable]
+    public sealed class ChannelStatsState
+    {
+        public string ChannelId = string.Empty;
+        public int ClientsThisMonth;
+        public int ClientsLastMonth;
+        public int ClientsTotal;
+        public long SpentThisMonthCents;
+        public long SpentLastMonthCents;
+        public long SpentTotalCents;
+        public long RevenueTotalCents;
     }
 
     public enum FounderFocus
@@ -241,10 +282,18 @@ namespace Game.Core.State
         public double Satisfaction = ClientDefaults.InitialSatisfaction;
         /// <summary>Linhas de produto contratadas além da NF-e; cada uma já está somada à mensalidade (esquema v4).</summary>
         public List<string> AddOns = new List<string>();
+        /// <summary>Segmento, plano e canal de origem (esquema v7).</summary>
+        public string SegmentId = ClientDefaults.SegmentId;
+        public string PlanId = ClientDefaults.PlanId;
+        public string ChannelId = ClientDefaults.ChannelId;
     }
 
     public static class ClientDefaults
     {
         public const double InitialSatisfaction = 70.0;
+        // Clientes anteriores ao esquema v7: comércio, plano intermediário (uso neutro do suporte), sem canal conhecido.
+        public const string SegmentId = "seg.varejo";
+        public const string PlanId = "plano.pro";
+        public const string ChannelId = "canal.organico";
     }
 }

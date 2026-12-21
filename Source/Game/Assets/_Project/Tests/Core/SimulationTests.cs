@@ -102,7 +102,7 @@ namespace Game.Core.Tests
             {
                 StartingCashCents = 0,
                 BaseDailyLeadChance = 0,
-                LeadChancePerReputation = 0,
+                LeadChancePerReputation = 0, ReferralLeadsPerSatisfiedClient = 0,
                 BankruptcyAfterNegativeMonths = 2,
             };
             var sim = NewSimulation(out var state, config);

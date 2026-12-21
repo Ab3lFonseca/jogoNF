@@ -43,9 +43,26 @@ namespace Game.Bootstrap.Presentation
             ["linha.mdfe"] = "MDF-e (manifesto de carga)",
             ["linha.efd"] = "SPED / EFD ICMS-IPI",
             ["linha.ibscbs"] = "Apuração IBS/CBS",
-            ["mkt.digital"] = "Anúncios digitais",
-            ["mkt.contadores"] = "Parceria com escritórios contábeis",
-            ["mkt.feira"] = "Estande em feira de varejo",
+            ["seg.varejo"] = "Varejo",
+            ["seg.servicos"] = "Serviços",
+            ["seg.industria"] = "Indústria",
+            ["seg.transporte"] = "Transporte",
+            ["seg.contabil"] = "Escritórios contábeis",
+            ["plano.basico"] = "Básico",
+            ["plano.pro"] = "Pro",
+            ["plano.empresarial"] = "Empresarial",
+            ["canal.organico"] = "Orgânico (reputação)",
+            ["canal.indicacao"] = "Indicação de clientes",
+            ["canal.anuncios"] = "Anúncios digitais",
+            ["canal.contadores"] = "Parceria com contadores",
+            ["canal.feiras"] = "Feiras do setor",
+            ["canal.erp"] = "Integração com ERPs",
+            ["canal.produto"] = "Linhas de produto",
+            ["canal.fundador"] = "Fundador em vendas",
+            ["feira.varejo"] = "Feira do Varejo",
+            ["feira.logistica"] = "Feira de Logística",
+            ["feira.industria"] = "Feira da Indústria",
+            ["ops.integracao_erp"] = "Integração com ERPs parceiros",
             ["ops.base_conhecimento"] = "Base de conhecimento",
             ["ops.testes_automatizados"] = "Testes automatizados",
             ["ops.acompanhamento_fiscal"] = "Acompanhamento fiscal",
@@ -56,7 +73,8 @@ namespace Game.Bootstrap.Presentation
             ["infra.nuvem"] = "Nuvem gerenciada",
             ["infra.cluster"] = "Cluster com alta disponibilidade",
             ["infra.multiregiao"] = "Multirregião",
-            ["infra.incidente"] = "Incidente de infraestrutura",            ["nfe.emissao_autorizacao"] = "Emissão e autorização de NF-e",
+            ["infra.incidente"] = "Incidente de infraestrutura",
+            ["nfe.emissao_autorizacao"] = "Emissão e autorização de NF-e",
             ["nfe.danfe_pdf"] = "DANFE em PDF",
             ["nfe.carta_correcao"] = "Carta de Correção (CC-e)",
             ["nfe.inutilizacao_numeracao"] = "Inutilização de numeração",
@@ -119,6 +137,10 @@ namespace Game.Bootstrap.Presentation
         }
 
         public static string Money(Money m, bool showCents = true) => Money(m.Cents, showCents);
+
+        /// <summary>Número com vírgula decimal, qualquer que seja a cultura do Windows. Ex.: Decimal(2.5, "0.0") = "2,5".</summary>
+        public static string Decimal(double value, string format) =>
+            value.ToString(format, System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
 
         public static string GroupThousands(long value)
         {

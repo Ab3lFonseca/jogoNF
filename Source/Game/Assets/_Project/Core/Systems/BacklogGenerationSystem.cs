@@ -51,30 +51,28 @@ namespace Game.Core.Systems
         }
 
         /// <summary>
-        /// Cada cliente pode abrir um chamado por dia; rejeições de NT vencida multiplicam os chamados.
+        /// Cada cliente pode abrir um chamado por dia, conforme segmento e plano; rejeições de NT vencida multiplicam os chamados.
         /// Base de conhecimento e portal reduzem a chance (o cliente resolve sozinho).
         /// </summary>
         private void OpenTickets(GameTime now, double ticketFactor)
         {
-            double raw = Math.Min(1.0, _config.TicketDailyChancePerClient
-                + (RegulatorySystem.IsNonCompliant(_state) ? _config.TicketExtraChanceWhileNonCompliant : 0.0));
-            double chance = raw * ticketFactor;
-            if (ticketFactor < 1.0 && _state.Clients.Count > 0)
-            {
-                double avoided = (raw - chance) * _state.Clients.Count;
-                Operations.Record(_state, tickets: avoided, points: avoided * Operations.AverageTicketEffort(_config));
-            }
+            double extra = RegulatorySystem.IsNonCompliant(_state) ? _config.TicketExtraChanceWhileNonCompliant : 0.0;
+            double avoided = 0;
             int opened = 0;
             // Iteração por índice sobre uma contagem fixa: Backlog.Add não altera a lista de clientes.
             int count = _state.Clients.Count;
-            for (int i = 0; i < count && opened < _config.TicketMaxPerDay; i++)
+            for (int i = 0; i < count; i++)
             {
-                if (!_rng.Chance(chance)) continue;
                 var client = _state.Clients[i];
+                double raw = Math.Min(1.0, _config.TicketDailyChancePerClient * Commercial.TicketFactor(_config, client) + extra);
+                double chance = raw * ticketFactor;
+                avoided += raw - chance;
+                if (opened >= _config.TicketMaxPerDay || !_rng.Chance(chance)) continue;
                 Backlog.Add(_state, _bus, now, TicketId, TaskKind.Support,
                     _rng.NextInt(_config.TicketMinEffort, _config.TicketMaxEffort + 1), clientId: client.Id);
                 opened++;
             }
+            if (avoided > 0) Operations.Record(_state, tickets: avoided, points: avoided * Operations.AverageTicketEffort(_config));
         }
 
         private void TryClientRequest(GameTime now)
