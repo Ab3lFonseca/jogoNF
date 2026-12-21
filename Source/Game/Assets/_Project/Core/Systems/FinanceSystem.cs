@@ -8,7 +8,7 @@ namespace Game.Core.Systems
 {
     /// <summary>
     /// Fechamento mensal no primeiro minuto de cada mês: recebe as mensalidades e paga imposto sobre a
-    /// receita, aluguel do escritório, infraestrutura, parcela de empréstimo, salários, encargos dos contratados e custo por funcionário.
+    /// receita, aluguel do escritório, infraestrutura, ferramentas dos projetos de operação, parcela de empréstimo, salários, encargos dos contratados e custo por funcionário.
     /// Três meses seguidos com caixa negativo levam à falência. Pro rata fica para depois.
     /// </summary>
     public sealed class FinanceSystem : ISimulationSystem
@@ -58,7 +58,8 @@ namespace Game.Core.Systems
         public static Money ProjectedMonthlyCosts(SimulationConfig config, GameState state)
         {
             var total = new Money(config.OfficeTiers[ClampTier(config, state.OfficeTier)].MonthlyRentCents
-                + InfrastructureSystem.Level(config, state).MonthlyCostCents);
+                + InfrastructureSystem.Level(config, state).MonthlyCostCents
+                + Operations.Effects(config, state).MonthlyCostCents);
             foreach (var e in state.Employees) total += MonthlyCost(config, e);
             if (state.LoanInstallmentsLeft > 0) total += new Money(NextInstallmentCents(config, state));
             return total;
@@ -108,7 +109,8 @@ namespace Game.Core.Systems
 
             var taxes = new Money(RoundCents(revenue.Cents * _config.RevenueTaxRate));
             var expenses = taxes + new Money(_config.OfficeTiers[ClampTier(_state.OfficeTier)].MonthlyRentCents)
-                + new Money(InfrastructureSystem.Level(_config, _state).MonthlyCostCents);
+                + new Money(InfrastructureSystem.Level(_config, _state).MonthlyCostCents)
+                + new Money(Operations.Effects(_config, _state).MonthlyCostCents);
             foreach (var employee in _state.Employees) expenses += MonthlyCost(_config, employee);
             expenses += new Money(PayInstallment(context.Now));
 

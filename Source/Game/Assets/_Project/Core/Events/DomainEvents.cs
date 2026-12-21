@@ -1,4 +1,4 @@
-using Game.Core.Kernel;
+﻿using Game.Core.Kernel;
 using Game.Core.State;
 
 namespace Game.Core.Events
@@ -410,6 +410,34 @@ namespace Game.Core.Events
         {
             OccurredAt = at;
             Cash = cash;
+        }
+    }
+
+    public sealed class OperationProjectStarted : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string ProjectId { get; }
+        public int TaskId { get; }
+        public Money Cost { get; }
+
+        public OperationProjectStarted(GameTime at, string projectId, int taskId, Money cost)
+        {
+            OccurredAt = at;
+            ProjectId = projectId;
+            TaskId = taskId;
+            Cost = cost;
+        }
+    }
+
+    public sealed class OperationProjectCompleted : IDomainEvent
+    {
+        public GameTime OccurredAt { get; }
+        public string ProjectId { get; }
+
+        public OperationProjectCompleted(GameTime at, string projectId)
+        {
+            OccurredAt = at;
+            ProjectId = projectId;
         }
     }
 }

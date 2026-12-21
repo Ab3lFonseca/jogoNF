@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Game.Core.Config;
 using Game.Core.Kernel;
 using Game.Core.State;
@@ -33,21 +33,37 @@ namespace Game.Core.Systems
         {
             if (!_state.Product.IsMarketReady || !context.Now.IsStartOfDay) return;
 
-            double bugChance = Math.Min(_config.BugMaxDailyChance,
+            var ops = Operations.Effects(_config, _state);
+            double rawBugChance = Math.Min(_config.BugMaxDailyChance,
                 _config.BugBaseDailyChance + _config.BugChancePerClient * _state.Clients.Count);
+            double bugChance = rawBugChance * ops.BugFactor;
+            if (ops.BugFactor < 1.0)
+            {
+                double avoided = rawBugChance - bugChance;
+                Operations.Record(_state, bugs: avoided, points: avoided * Operations.AverageBugEffort(_config));
+            }
             if (_rng.Chance(bugChance))
                 Backlog.Add(_state, _bus, context.Now, BugId, TaskKind.Bug, _rng.NextInt(_config.BugMinEffort, _config.BugMaxEffort + 1));
 
-            OpenTickets(context.Now);
+            OpenTickets(context.Now, ops.TicketFactor);
             if (context.Now.IsStartOfMonth) TryClientRequest(context.Now);
             Backlog.PruneCompleted(_state, context.Now, (long)_config.CompletedTaskRetentionDays * GameTime.MinutesPerDay);
         }
 
-        /// <summary>Cada cliente pode abrir um chamado por dia; rejeições de NT vencida multiplicam os chamados.</summary>
-        private void OpenTickets(GameTime now)
+        /// <summary>
+        /// Cada cliente pode abrir um chamado por dia; rejeições de NT vencida multiplicam os chamados.
+        /// Base de conhecimento e portal reduzem a chance (o cliente resolve sozinho).
+        /// </summary>
+        private void OpenTickets(GameTime now, double ticketFactor)
         {
-            double chance = Math.Min(1.0, _config.TicketDailyChancePerClient
+            double raw = Math.Min(1.0, _config.TicketDailyChancePerClient
                 + (RegulatorySystem.IsNonCompliant(_state) ? _config.TicketExtraChanceWhileNonCompliant : 0.0));
+            double chance = raw * ticketFactor;
+            if (ticketFactor < 1.0 && _state.Clients.Count > 0)
+            {
+                double avoided = (raw - chance) * _state.Clients.Count;
+                Operations.Record(_state, tickets: avoided, points: avoided * Operations.AverageTicketEffort(_config));
+            }
             int opened = 0;
             // Iteração por índice sobre uma contagem fixa: Backlog.Add não altera a lista de clientes.
             int count = _state.Clients.Count;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Game.Core.Config;
 using Game.Core.Events;
@@ -53,7 +53,7 @@ namespace Game.Core.Systems
             var overdueByClient = CountOverdueTickets(now);
             int openBugs = Backlog.CountOpen(_state, TaskKind.Bug);
             double bugPenalty = Math.Min(_config.MaxSatisfactionPenaltyFromBugsPerDay, openBugs * _config.SatisfactionPenaltyPerOpenBugPerDay);
-            double delta = _config.SatisfactionRecoveryPerDay - bugPenalty;
+            double delta = _config.SatisfactionRecoveryPerDay + Operations.Effects(_config, _state).SatisfactionRecoveryBonus - bugPenalty;
             if (RegulatorySystem.IsNonCompliant(_state)) delta -= _config.SatisfactionPenaltyPerDayWhileNonCompliant;
 
             foreach (var client in _state.Clients)

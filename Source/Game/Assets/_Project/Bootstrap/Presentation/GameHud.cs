@@ -76,6 +76,7 @@ namespace Game.Bootstrap.Presentation
         private string _panelKey;
         private float _nextTick;
         private int _generation;
+        private InvestFront _investFront = InvestFront.Operations;
         private int _pendingFireId;
         private float _pendingFireUntil;
         private EmployeeAvatar _selected;
@@ -403,6 +404,11 @@ namespace Game.Bootstrap.Presentation
                     sb.Append('|').Append((int)Time.unscaledTime / 5);
                     break;
                 case HudPanel.Investments:
+                    sb.Append(_investFront).Append('|').Append(s.CompletedProjects.Count).Append('|');
+                    foreach (var p in sim.Config.OperationProjects)
+                        sb.Append(Operations.IsInDevelopment(s, p.Id) ? 'D' : Operations.BlockReason(sim.Config, s, p) ?? "ok").Append(',');
+                    // Estimativas mudam com a carteira: reconstrói a cada 5 s.
+                    sb.Append('|').Append((int)Time.unscaledTime / 5).Append('|');
                     sb.Append(s.InfraLevel).Append('|').Append(s.Clients.Count).Append('|').Append(s.MarketingCampaignId).Append('|');
                     foreach (var c in sim.Config.MarketingCampaigns) sb.Append(CanAfford(sim, c.CostCents) ? 'y' : 'n');
                     sb.Append('|').Append(CanAfford(sim, sim.Config.TrainingCostCents)).Append('|');
@@ -776,13 +782,44 @@ namespace Game.Bootstrap.Presentation
             }
         }
 
+        public enum InvestFront { Operations, Commercial, People }
+
+        /// <summary>Abre o painel Investir numa frente (usado pelo play-test).</summary>
+        public void OpenInvestments(InvestFront front)
+        {
+            _investFront = front;
+            if (_openPanel == HudPanel.Investments) _panelKey = null; // Open() alternaria: aqui só troca a frente
+            else Open(HudPanel.Investments);
+        }
+
         private void BuildInvestments(Simulation sim)
+        {
+            _panelTitle.text = "Investimentos";
+            _panelSubtitle.text = "Três frentes disputam o mesmo caixa. Operação reduz o custo de servir cada cliente; Comercial traz clientes; Pessoas faz a equipe render mais.";
+
+            var tabs = E("row");
+            tabs.style.borderBottomWidth = 0;
+            foreach (var (front, label) in new[] { (InvestFront.Operations, "Operação"), (InvestFront.Commercial, "Comercial"), (InvestFront.People, "Pessoas") })
+            {
+                var f = front;
+                var b = B(label, () => _investFront = f, "btn", "small");
+                b.EnableInClassList("selected", _investFront == f);
+                tabs.Add(b);
+            }
+            _panelScroll.Add(tabs);
+
+            switch (_investFront)
+            {
+                case InvestFront.Operations: BuildOperationsFront(sim); break;
+                case InvestFront.Commercial: BuildCommercialFront(sim); break;
+                default: BuildPeopleFront(sim); break;
+            }
+        }
+
+        private void BuildOperationsFront(Simulation sim)
         {
             var s = sim.State;
             var cfg = sim.Config;
-            _panelTitle.text = "Investimentos";
-            _panelSubtitle.text = "Onde pôr o caixa: infraestrutura para aguentar a carteira, marketing para trazer clientes e treinamento para a equipe render mais.";
-
             var level = InfrastructureSystem.Level(cfg, s);
             bool over = s.Clients.Count > level.ClientCapacity;
             _panelScroll.Add(L("Infraestrutura: " + Texts.Name(level.Id), "section-title"));
@@ -804,7 +841,111 @@ namespace Game.Bootstrap.Presentation
             }
             else _panelScroll.Add(L("Infraestrutura no nível máximo.", "row-detail"));
 
+            _panelScroll.Add(L("Projetos internos", "section-title"));
+            _panelScroll.Add(L("Custam caixa e pontos da equipe (entram no Backlog) e valem para sempre depois de prontos. A estimativa usa a carteira de hoje: cresce junto com ela.", "row-detail"));
+            double weeklyCapacity = Workload.WeeklyCapacity(cfg, s, sim.Now);
+            foreach (var def in cfg.OperationProjects)
+            {
+                var p = def;
+                var row = E("row");
+                var main = E("row-main");
+                main.Add(L(Texts.Name(p.Id), "row-title"));
+                string monthly = p.MonthlyCostCents > 0 ? $" · {Texts.Money(p.MonthlyCostCents, false)}/mês" : string.Empty;
+                main.Add(L($"{ProjectEffect(p)} · {p.DevelopmentEffort:0} pontos{monthly}", "row-detail"));
+                var status = L(string.Empty, "row-detail");
+                main.Add(status);
+                row.Add(main);
+
+                var task = s.Tasks.FirstOrDefault(t => t.DefinitionId == p.Id && t.Status != TaskStatus.Done);
+                if (Operations.IsDone(s, p.Id))
+                {
+                    status.text = "Concluído · em operação";
+                    status.AddToClassList("good");
+                }
+                else if (task != null)
+                {
+                    var bar = Bar(out var fill);
+                    main.Add(bar);
+                    void Refresh()
+                    {
+                        double progress = task.Progress / Math.Max(1e-9, task.EffortPoints);
+                        SetBar(fill, progress, "progress");
+                        status.text = $"Em desenvolvimento · {Texts.Percent(progress)} (prioridade P{task.Priority} no Backlog)";
+                    }
+                    Refresh();
+                    _refreshers.Add(Refresh);
+                }
+                else
+                {
+                    string reason = Operations.BlockReason(cfg, s, p);
+                    double saved = Operations.EstimatedWeeklyPointsSaved(cfg, s, p);
+                    string estimate = saved >= 1
+                        ? $"Hoje pouparia ≈ {saved:0} pontos/semana" + (weeklyCapacity > 0 ? $" ({Texts.Percent(saved / weeklyCapacity)} da capacidade)" : string.Empty)
+                        : "Hoje não pouparia pontos da equipe";
+                    status.text = reason == null ? estimate + "." : ProjectStatus(cfg, p, reason) + " " + estimate + ".";
+                    status.AddToClassList(reason == null ? "good" : "warn");
+                    var start = B($"Iniciar ({Texts.Money(p.CostCents, false)})", () => _ctl.Run(() => sim.Execute(new StartOperationProjectCommand(p.Id))), "btn", "small", "primary");
+                    start.SetEnabled(reason == null);
+                    row.Add(start);
+                }
+                _panelScroll.Add(row);
+            }
+
+            if (s.CompletedProjects.Count > 0)
+            {
+                _panelScroll.Add(L("Retorno realizado", "section-title"));
+                _panelScroll.Add(L("Valores esperados: diferença de probabilidade a cada dia, não contagem de casos (o que não aconteceu não se observa).", "row-detail"));
+                var report = s.Operations;
+                KvLive("Este mês", () => (ReportLine(report.ThisMonth), (string)null));
+                KvLive("Mês passado", () => (ReportLine(report.LastMonth), (string)null));
+                KvLive("Desde o início", () => (ReportLine(report.Total), "good"));
+                long tools = Operations.Effects(cfg, s).MonthlyCostCents;
+                if (tools > 0) Kv("Ferramentas dos projetos", Texts.Money(tools, false) + "/mês");
+            }
+        }
+
+        private static string ReportLine(OperationsCounters c)
+        {
+            var parts = new List<string> { $"{c.PointsSaved:0} pontos" };
+            if (c.TicketsAvoided >= 0.05) parts.Add($"{c.TicketsAvoided:0.#} chamados");
+            if (c.BugsAvoided >= 0.05) parts.Add($"{c.BugsAvoided:0.#} bugs");
+            if (c.IncidentsAvoided >= 0.05) parts.Add($"{c.IncidentsAvoided:0.#} quedas");
+            if (c.NoteDaysGained > 0) parts.Add($"+{c.NoteDaysGained} dias de NT");
+            return string.Join(" · ", parts);
+        }
+
+        private static string ProjectEffect(OperationProjectDefinition p)
+        {
+            var parts = new List<string>();
+            if (p.TicketRateFactor < 1) parts.Add($"−{Texts.Percent(1 - p.TicketRateFactor)} chamados");
+            if (p.BugRateFactor < 1) parts.Add($"−{Texts.Percent(1 - p.BugRateFactor)} bugs");
+            if (p.IncidentChanceFactor < 1) parts.Add($"−{Texts.Percent(1 - p.IncidentChanceFactor)} quedas de infra");
+            if (p.IncidentPenaltyFactor < 1) parts.Add($"quedas doem {Texts.Percent(1 - p.IncidentPenaltyFactor)} menos");
+            if (p.DeliverySpeedFactor > 1) parts.Add($"features e NTs {Texts.Percent(p.DeliverySpeedFactor - 1)} mais rápidas");
+            if (p.ReputationPerRelease > 0) parts.Add($"+{p.ReputationPerRelease} reputação por lançamento");
+            if (p.SatisfactionRecoveryBonus > 0) parts.Add($"+{p.SatisfactionRecoveryBonus:0.0#} satisfação/dia");
+            if (p.NoteExtraLeadDays > 0) parts.Add($"+{p.NoteExtraLeadDays} dias de prazo em cada NT");
+            return string.Join(" · ", parts);
+        }
+
+        private static string ProjectStatus(SimulationConfig cfg, OperationProjectDefinition p, string reason)
+        {
+            switch (reason)
+            {
+                case "product.not_ready": return "Bloqueado: lance o emissor de NF-e primeiro.";
+                case "project.office_required": return $"Bloqueado: exige {Texts.Office(cfg.OfficeTiers[p.RequiredOfficeTier].Id)} ou maior.";
+                case "project.requires_other": return $"Bloqueado: conclua {Texts.Name(p.RequiresProjectId)} antes.";
+                case "cash.insufficient": return $"Caixa insuficiente: custa {Texts.Money(p.CostCents, false)}.";
+                default: return reason;
+            }
+        }
+
+        private void BuildCommercialFront(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
             _panelScroll.Add(L("Marketing", "section-title"));
+            Kv("Clientes novos esperados por dia", ClientSystem.ExpectedLeadsPerDay(cfg, s, sim.Now).ToString("0.00"));
             var active = ClientSystem.ActiveCampaign(cfg, s, sim.Now);
             if (active != null)
                 _panelScroll.Add(L($"No ar: {Texts.Name(active.Id)} até {Texts.Date(new GameTime(s.MarketingEndsAtMinutes))} (+{active.ExtraLeadsPerDay:0.0} clientes/dia).", "row-detail", "good"));
@@ -824,7 +965,13 @@ namespace Game.Bootstrap.Presentation
                 row.Add(launch);
                 _panelScroll.Add(row);
             }
+            _panelScroll.Add(L("Cliente novo também é carga: confira a Carga em Clientes antes de anunciar.", "row-detail"));
+        }
 
+        private void BuildPeopleFront(Simulation sim)
+        {
+            var s = sim.State;
+            var cfg = sim.Config;
             _panelScroll.Add(L("Treinamento", "section-title"));
             _panelScroll.Add(L($"{Texts.Money(cfg.TrainingCostCents, false)} por curso: +{cfg.TrainingSkillGain} de habilidade. Um curso a cada {cfg.TrainingCooldownDays} dias por pessoa.", "row-detail"));
             foreach (var emp in s.Employees.OrderBy(e => e.Skill))

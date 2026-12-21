@@ -133,6 +133,22 @@ namespace Game.Bootstrap.Presentation
             }
             _ctl.Hud.Open(HudPanel.None);
 
+            // Projetos de operação (save v6). Um começa pela HUD; outro é dado como pronto, para o relatório
+            // de retorno ter o que mostrar sem semanas de jogo.
+            Check(_ctl.Run(() => sim.Execute(new StartOperationProjectCommand("ops.base_conhecimento")))
+                  && Operations.IsInDevelopment(sim.State, "ops.base_conhecimento"), "projeto de operação no backlog");
+            Operations.Complete(sim.State, "ops.testes_automatizados");
+            Operations.Record(sim.State, bugs: 1.5, points: 450);
+            Check(Operations.Effects(sim.Config, sim.State).BugFactor < 1, "efeito do projeto concluído");
+            var fronts = new[] { GameHud.InvestFront.Operations, GameHud.InvestFront.Commercial, GameHud.InvestFront.People };
+            for (int i = 0; i < fronts.Length; i++)
+            {
+                _ctl.Hud.OpenInvestments(fronts[i]);
+                yield return Wait(0.6f);
+                yield return Shot($"{16 + i}-investir-{fronts[i].ToString().ToLowerInvariant()}");
+            }
+            _ctl.Hud.Open(HudPanel.None);
+
             long savedAt = sim.State.NowMinutes;
             _ctl.SetSpeed(0);
             _ctl.SaveGame();
@@ -149,6 +165,9 @@ namespace Game.Bootstrap.Presentation
                   && loaded.LoanInstallmentsLeft > 0 && loaded.Employees.Exists(e => e.IsIntern)
                   && loaded.Tasks.Exists(t => t.Id == outsourcedId && t.OutsourcedUntilMinutes > 0),
                 "save preserva foco, limite, estagiário, freela e empréstimo");
+            Check(loaded != null && loaded.CompletedProjects.Contains("ops.testes_automatizados")
+                  && Operations.IsInDevelopment(loaded, "ops.base_conhecimento") && loaded.Operations.Total.PointsSaved >= 450,
+                "save preserva projetos de operação e relatório");
             yield return Wait(1f);
 
             _ctl.TogglePauseMenu();

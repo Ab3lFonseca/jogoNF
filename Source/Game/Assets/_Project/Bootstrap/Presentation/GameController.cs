@@ -298,6 +298,8 @@ namespace Game.Bootstrap.Presentation
                 : $"{e.Count} interessado(s) desistiram da fila de espera.", "bad")));
             _subscriptions.Add(bus.Subscribe<InternContractEnded>(e => _hud.Toast($"O estágio de {e.Name} terminou.", null)));
             _subscriptions.Add(bus.Subscribe<TaskOutsourced>(e => _hud.Toast($"Freelancer contratado: {Texts.Name(e.DefinitionId)} por {Texts.Money(e.Cost, false)}, entrega em {Texts.Date(e.DeliveryAt)}.", null)));
+            _subscriptions.Add(bus.Subscribe<OperationProjectStarted>(e => _hud.Toast($"Projeto {Texts.Name(e.ProjectId)} começou ({Texts.Money(e.Cost, false)}). Já está no Backlog.", null)));
+            _subscriptions.Add(bus.Subscribe<OperationProjectCompleted>(e => _hud.Toast($"{Texts.Name(e.ProjectId)} em operação. O retorno aparece em Investir → Operação.", "good")));
             _subscriptions.Add(bus.Subscribe<LoanTaken>(e => _hud.Toast($"Empréstimo de {Texts.Money(e.Amount, false)} liberado: {e.Installments}× de {Texts.Money(e.Installment, false)}.", "good")));
             _subscriptions.Add(bus.Subscribe<LoanPaidOff>(e => _hud.Toast(e.Early ? "Empréstimo quitado antecipadamente." : "Última parcela paga: empréstimo quitado.", "good")));
             _subscriptions.Add(bus.Subscribe<CandidatesRefreshed>(e => _hud.Toast($"{e.Count} novos currículos na aba Equipe.", null, "candidates")));
@@ -402,6 +404,11 @@ namespace Game.Bootstrap.Presentation
                 case "loan.invalid_amount": return "Valor de empréstimo abaixo do mínimo.";
                 case "loan.over_limit": return "Valor acima do limite de crédito.";
                 case "loan.none": return "Não há empréstimo para quitar.";
+                case "project.unknown": return "Projeto desconhecido.";
+                case "project.done": return "Esse projeto já está em operação.";
+                case "project.in_development": return "Esse projeto já está em desenvolvimento.";
+                case "project.office_required": return "Esse projeto exige um escritório maior.";
+                case "project.requires_other": return "Esse projeto depende de outro que ainda não foi concluído.";
                 default: return "Ação não permitida (" + code + ").";
             }
         }

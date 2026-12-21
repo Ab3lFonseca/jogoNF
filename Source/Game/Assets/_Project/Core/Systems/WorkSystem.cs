@@ -57,6 +57,15 @@ namespace Game.Core.Systems
                 * OnboardingFactor(_config, employee, now) * ShiftFactor(_config, employee);
             if (employee.IsFounder && _state.FounderFocus == FounderFocus.Support && task.Kind == TaskKind.Support)
                 points *= _config.FounderSupportMultiplier;
+            if (Operations.BenefitsFromDeliverySpeed(task.Kind) && _state.CompletedProjects.Count > 0)
+            {
+                double speed = Operations.Effects(_config, _state).DeliverySpeed;
+                if (speed > 1.0)
+                {
+                    Operations.Record(_state, points: points * (speed - 1.0));
+                    points *= speed;
+                }
+            }
             task.Progress += points;
             employee.Energy = Math.Max(0.0, employee.Energy - _config.EnergyDrainPerWorkMinute);
 
@@ -140,9 +149,14 @@ namespace Game.Core.Systems
             {
                 product.Features.Add(task.UnlocksFeature);
                 product.Version++;
-                _state.Reputation = Math.Min(100, _state.Reputation + _config.ReputationGainPerRelease);
+                _state.Reputation = Math.Min(100, _state.Reputation + _config.ReputationGainPerRelease
+                    + Operations.Effects(_config, _state).ReputationPerRelease);
                 _bus.Publish(new FeatureReleased(now, task.UnlocksFeature, product.Version));
             }
+
+            var project = Operations.Find(_config, task.DefinitionId);
+            if (project != null && Operations.Complete(_state, project.Id))
+                _bus.Publish(new OperationProjectCompleted(now, project.Id));
 
             if (task.MakesProductMarketReady && !product.IsMarketReady)
             {

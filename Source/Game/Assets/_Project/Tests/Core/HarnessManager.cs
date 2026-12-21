@@ -29,6 +29,9 @@ namespace Game.Core.Tests
         public int Campaigns { get; private set; }
         public int Trainings { get; private set; }
         public int InfraUpgrades { get; private set; }
+        public int OperationProjects { get; private set; }
+        /// <summary>Carteira mínima para valer a pena investir em operação.</summary>
+        private const int MinClientsForOperations = 15;
 
         /// <summary>Usa as alavancas do começo (foco do fundador, limite de vendas, estágio, freelancer, empréstimo).</summary>
         public bool UsesLevers { get; }
@@ -134,6 +137,8 @@ namespace Game.Core.Tests
                 break; // uma linha por vez, para não afogar o backlog
             }
 
+            TryStartOperationProject(sim, reserve);
+
             if (ClientSystem.ActiveCampaign(config, s, sim.Now) == null && s.Product.IsMarketReady)
             {
                 var campaign = config.MarketingCampaigns.Where(c => s.CashCents - c.CostCents >= reserve * 2)
@@ -146,6 +151,26 @@ namespace Game.Core.Tests
                 if (s.CashCents - config.TrainingCostCents < reserve) break;
                 if (sim.Execute(new TrainEmployeeCommand(e.Id)).Success) Trainings++;
             }
+        }
+
+        /// <summary>
+        /// Um projeto de operação por vez, com carteira suficiente para o efeito aparecer: escolhe o que
+        /// mais poupa pontos por semana por ponto de esforço. Projetos sem efeito em pontos (prazo das NTs,
+        /// satisfação) entram por último, quando não há outro.
+        /// </summary>
+        private void TryStartOperationProject(Simulation sim, long reserve)
+        {
+            var s = sim.State;
+            var config = sim.Config;
+            if (s.Clients.Count < MinClientsForOperations) return;
+            if (config.OperationProjects.Any(p => Operations.IsInDevelopment(s, p.Id))) return;
+
+            var best = config.OperationProjects
+                .Where(p => Operations.BlockReason(config, s, p) == null && s.CashCents - p.CostCents >= reserve)
+                .Select(p => (p, value: Operations.EstimatedWeeklyPointsSaved(config, s, p) / p.DevelopmentEffort))
+                .OrderByDescending(x => x.value)
+                .FirstOrDefault();
+            if (best.p != null && sim.Execute(new StartOperationProjectCommand(best.p.Id)).Success) OperationProjects++;
         }
 
         private void TryUpgradeInfra(Simulation sim, long monthly)

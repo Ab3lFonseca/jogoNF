@@ -38,10 +38,11 @@ namespace Game.Core
             Events = new EventBus(_logger);
 
             // A ordem é parte do contrato (e do determinismo):
-            // trabalho → fisco → geração de backlog → aquisição → infraestrutura → recrutamento →
+            // relatório de operação → trabalho → fisco → geração de backlog → aquisição → infraestrutura → recrutamento →
             // satisfação/churn → financeiro. O churn roda antes do fechamento para que quem cancela não pague o mês.
             _systems = new List<ISimulationSystem>
             {
+                new OperationsSystem(_state),
                 new WorkSystem(_state, _config, Events),
                 new RegulatorySystem(_state, _config, Events, _rng, _logger),
                 new BacklogGenerationSystem(_state, _config, Events, _rng),
@@ -197,6 +198,22 @@ namespace Game.Core
             Events.Publish(new ProductLineStarted(Now, line.Id, task.Id, new Money(line.LaunchCostCents)));
             Events.Flush();
             _logger.Info($"[Produto] Desenvolvimento de {line.Id} iniciado ({line.DevelopmentEffort} pontos).");
+            return CommandResult.Ok();
+        }
+
+        /// <summary>Começa um projeto interno de operação: paga o custo e põe a tarefa no backlog.</summary>
+        public CommandResult Execute(StartOperationProjectCommand command)
+        {
+            if (command == null) throw new ArgumentNullException(nameof(command));
+            if (_state.IsBankrupt) return CommandResult.Fail("game.over");
+            var project = Operations.Find(_config, command.ProjectId);
+            string reason = Operations.BlockReason(_config, _state, project);
+            if (reason != null) return CommandResult.Fail(reason, command.ProjectId);
+
+            _state.CashCents -= project.CostCents;
+            var task = Backlog.Add(_state, Events, Now, project.Id, TaskKind.Feature, project.DevelopmentEffort);
+            PublishNow(new OperationProjectStarted(Now, project.Id, task.Id, new Money(project.CostCents)));
+            _logger.Info($"[Operação] Projeto {project.Id} iniciado ({project.DevelopmentEffort} pontos).");
             return CommandResult.Ok();
         }
 
@@ -430,6 +447,12 @@ namespace Game.Core
     {
         public string LineId { get; }
         public StartProductLineCommand(string lineId) => LineId = lineId;
+    }
+
+    public sealed class StartOperationProjectCommand
+    {
+        public string ProjectId { get; }
+        public StartOperationProjectCommand(string projectId) => ProjectId = projectId;
     }
 
     public sealed class LaunchMarketingCommand

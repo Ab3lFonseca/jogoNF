@@ -146,6 +146,26 @@ namespace Game.Core.Config
         public int InfraIncidentMinEffort = 150;
         public int InfraIncidentMaxEffort = 450;
 
+        // Projetos internos de operação (esquema v6): custam caixa e pontos da equipe, como as linhas de
+        // produto, e reduzem o custo de servir a carteira. Efeito permanente depois de concluídos.
+        public List<OperationProjectDefinition> OperationProjects = new List<OperationProjectDefinition>
+        {
+            new OperationProjectDefinition("ops.base_conhecimento", effort: 1_200, costCents: Money.FromReais(6_000).Cents)
+                { TicketRateFactor = 0.80 },
+            new OperationProjectDefinition("ops.testes_automatizados", 1_800, Money.FromReais(5_000).Cents)
+                { BugRateFactor = 0.75 },
+            new OperationProjectDefinition("ops.acompanhamento_fiscal", 300, Money.FromReais(2_000).Cents)
+                { MonthlyCostCents = Money.FromReais(1_200).Cents, NoteExtraLeadDays = 20 },
+            new OperationProjectDefinition("ops.monitoramento", 1_000, Money.FromReais(8_000).Cents)
+                { RequiredOfficeTier = 1, MonthlyCostCents = Money.FromReais(600).Cents, IncidentChanceFactor = 0.5, IncidentPenaltyFactor = 0.5 },
+            new OperationProjectDefinition("ops.portal_cliente", 2_500, Money.FromReais(15_000).Cents)
+                { RequiredOfficeTier = 1, RequiresProjectId = "ops.base_conhecimento", MonthlyCostCents = Money.FromReais(300).Cents,
+                  TicketRateFactor = 0.85, SatisfactionRecoveryBonus = 0.1 },
+            new OperationProjectDefinition("ops.ci_cd", 1_500, Money.FromReais(10_000).Cents)
+                { RequiredOfficeTier = 1, RequiresProjectId = "ops.testes_automatizados", MonthlyCostCents = Money.FromReais(400).Cents,
+                  DeliverySpeedFactor = 1.15, ReputationPerRelease = 1 },
+        };
+
         // Alavancas do começo de jogo (esquema v5).
         /// <summary>Fator médio de energia no expediente usado pelo medidor de carga (energia cai de 100 a ~35 no dia).</summary>
         public double LoadMeterEnergyFactor = 0.77;
@@ -366,6 +386,24 @@ namespace Game.Core.Config
                 throw new InvalidOperationException("Parâmetros de incidente inválidos.");
             RequireRange(InfraIncidentMinEffort, InfraIncidentMaxEffort, "esforço de incidente");
 
+            if (OperationProjects == null) throw new InvalidOperationException("OperationProjects ausente.");
+            var projectIds = new HashSet<string>();
+            foreach (var p in OperationProjects)
+            {
+                if (p == null || string.IsNullOrWhiteSpace(p.Id) || !projectIds.Add(p.Id)) throw new InvalidOperationException("Projeto sem Id ou duplicado.");
+                if (ids.Contains(p.Id) || lineIds.Contains(p.Id)) throw new InvalidOperationException($"Projeto {p.Id} colide com tarefa ou linha.");
+                if (p.DevelopmentEffort <= 0 || p.CostCents < 0 || p.MonthlyCostCents < 0
+                    || p.TicketRateFactor <= 0 || p.TicketRateFactor > 1 || p.BugRateFactor <= 0 || p.BugRateFactor > 1
+                    || p.IncidentChanceFactor < 0 || p.IncidentChanceFactor > 1 || p.IncidentPenaltyFactor < 0 || p.IncidentPenaltyFactor > 1
+                    || p.DeliverySpeedFactor < 1 || p.SatisfactionRecoveryBonus < 0 || p.ReputationPerRelease < 0 || p.NoteExtraLeadDays < 0)
+                    throw new InvalidOperationException($"Projeto {p.Id} inválido.");
+                if (p.RequiredOfficeTier < 0 || p.RequiredOfficeTier >= OfficeTiers.Count)
+                    throw new InvalidOperationException($"Projeto {p.Id} exige escritório inexistente.");
+            }
+            foreach (var p in OperationProjects)
+                if (!string.IsNullOrEmpty(p.RequiresProjectId) && !projectIds.Contains(p.RequiresProjectId))
+                    throw new InvalidOperationException($"Projeto {p.Id} depende de projeto inexistente {p.RequiresProjectId}.");
+
             if (LoadMeterEnergyFactor <= 0 || LoadMeterEnergyFactor > 1) throw new InvalidOperationException("LoadMeterEnergyFactor deve estar em (0, 1].");
             if (FounderSupportMultiplier < 1 || FounderSalesLeadsPerDay < 0) throw new InvalidOperationException("Parâmetros de foco do fundador inválidos.");
             if (WaitlistMax < 0 || WaitlistGiveUpsPerReputationLoss < 1) throw new InvalidOperationException("Parâmetros de lista de espera inválidos.");
@@ -451,6 +489,49 @@ namespace Game.Core.Config
             LaunchCostCents = launchCostCents;
             AddOnFeeCents = addOnFeeCents;
             LeadBonusPerDay = leadBonusPerDay;
+        }
+    }
+
+    /// <summary>
+    /// Projeto interno de operação. Fatores multiplicam taxas (1 = sem efeito); os efeitos de vários
+    /// projetos concluídos se combinam por produto (fatores) ou soma (bônus).
+    /// </summary>
+    [Serializable]
+    public sealed class OperationProjectDefinition
+    {
+        public string Id;
+        public int RequiredOfficeTier;
+        /// <summary>Projeto que precisa estar concluído antes (null = nenhum).</summary>
+        public string RequiresProjectId;
+        public double DevelopmentEffort;
+        /// <summary>Custo único ao iniciar (licenças, ferramentas, consultoria).</summary>
+        public long CostCents;
+        /// <summary>Custo recorrente depois de concluído (assinatura, ferramenta).</summary>
+        public long MonthlyCostCents;
+        /// <summary>Multiplica a chance diária de chamado por cliente.</summary>
+        public double TicketRateFactor = 1.0;
+        /// <summary>Multiplica a chance diária de bug.</summary>
+        public double BugRateFactor = 1.0;
+        /// <summary>Multiplica a chance diária de queda de infraestrutura.</summary>
+        public double IncidentChanceFactor = 1.0;
+        /// <summary>Multiplica a queda de satisfação de cada incidente.</summary>
+        public double IncidentPenaltyFactor = 1.0;
+        /// <summary>Multiplica o rendimento em features e Notas Técnicas (entregas mais rápidas).</summary>
+        public double DeliverySpeedFactor = 1.0;
+        /// <summary>Recuperação diária de satisfação a mais por cliente.</summary>
+        public double SatisfactionRecoveryBonus;
+        /// <summary>Reputação extra a cada feature lançada.</summary>
+        public int ReputationPerRelease;
+        /// <summary>Dias a mais entre a publicação e a vigência de cada Nota Técnica (a equipe fica sabendo antes).</summary>
+        public int NoteExtraLeadDays;
+
+        public OperationProjectDefinition() { }
+
+        public OperationProjectDefinition(string id, double effort, long costCents)
+        {
+            Id = id;
+            DevelopmentEffort = effort;
+            CostCents = costCents;
         }
     }
 

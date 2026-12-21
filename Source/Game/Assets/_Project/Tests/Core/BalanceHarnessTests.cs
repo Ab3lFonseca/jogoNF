@@ -82,6 +82,9 @@ namespace Game.Core.Tests
                               $"{manager.Hires} contratações, {manager.Fires} demissões, {manager.Upgrades} mudanças, tarefas no estado {s.Tasks.Count}");
             report.AppendLine($"  investimentos: {manager.Lines} linhas, {manager.Campaigns} campanhas, {manager.Trainings} treinos, " +
                               $"{manager.InfraUpgrades} upgrades de infra, {incidents} incidentes; caixa final {new Money(s.CashCents)}");
+            report.AppendLine($"  operação: {string.Join(", ", s.CompletedProjects)} | evitados: {s.Operations.Total.TicketsAvoided:0} chamados, " +
+                              $"{s.Operations.Total.BugsAvoided:0.0} bugs, {s.Operations.Total.IncidentsAvoided:0.0} incidentes; " +
+                              $"{s.Operations.Total.PointsSaved:0} pontos poupados; +{s.Operations.Total.NoteDaysGained} dias de NT");
             report.AppendLine($"  1º ano: pior satisfação média {result.WorstYearOneSatisfaction:0}, {result.YearOneChurn} cancelamentos; alavancas: " +
                               $"{manager.InternsHired} estagiários, {manager.Outsourced} freelas, {manager.Loans} empréstimos");
             result.Report = report.ToString();

@@ -1,6 +1,6 @@
-# Plano: 1º ano e investimentos
+﻿# Plano: 1º ano e investimentos
 
-Data: 2026-12-20. Status: **Fase A implementada** (save v5; resultado na seção 7). Fases B–E continuam como proposta.
+Data: 2026-12-20. Status: **Fases A e B implementadas** (save v6; resultados nas seções 7 e 8). Fases C–E continuam como proposta.
 
 ## 1. Diagnóstico do 1º ano (medido nos parâmetros atuais)
 
@@ -192,3 +192,39 @@ O critério "nunca abaixo de 50" é teste automatizado (`YearOne_CompetentManage
 - O contrato do estágio é fixo em 365 dias, e não de 6 a 12 meses como na proposta.
 - Projetos de implantação/consultoria antes do MVP e metas do 1º ano (itens 5 e 6 da seção 3) não entraram na Fase A.
 - O harness mede satisfação média, não diversão. Falta jogar de verdade para saber se as alavancas aparecem na hora certa.
+
+## 8. Fase B: resultado (2026-12-20)
+
+**Implementado (save v6, migração v5→v6):** projetos internos de operação no painel Investir, que agora tem três frentes (Operação, Comercial, Pessoas). Cada projeto custa caixa na hora, vira tarefa no Backlog e vale para sempre depois de pronto. Fica fora de `Product.Features` de propósito: lá, cada item aumenta o esforço das Notas Técnicas, e ferramenta interna não muda o produto que o fisco regula.
+
+| Projeto | Custo | Esforço | Mensal | Exige | Efeito |
+|---|---|---|---|---|---|
+| Base de conhecimento | R$ 6.000 | 1.200 | — | — | −20% chamados |
+| Testes automatizados | R$ 5.000 | 1.800 | — | — | −25% bugs |
+| Acompanhamento fiscal | R$ 2.000 | 300 | R$ 1.200 | — | +20 dias de prazo em cada NT nova |
+| Monitoramento | R$ 8.000 | 1.000 | R$ 600 | Sala comercial | −50% quedas de infra e −50% no dano de cada queda |
+| Portal do cliente | R$ 15.000 | 2.500 | R$ 300 | Sala comercial, base de conhecimento | −15% chamados (sobre o que sobrou), +0,1 satisfação/dia |
+| Entrega contínua (CI/CD) | R$ 10.000 | 1.500 | R$ 400 | Sala comercial, testes automatizados | features e NTs 15% mais rápidas, +1 reputação por lançamento |
+
+Fatores se combinam por produto (base + portal = 0,80 × 0,85 = −32% de chamados). O medidor de carga (Fase A) já usa os efeitos.
+
+**Transparência (seção 4.5):**
+- Cada card mostra "hoje pouparia ≈ N pontos/semana (X% da capacidade)", calculado como a diferença na demanda semanal com a carteira atual. A estimativa cresce com a carteira.
+- O relatório "Retorno realizado" (este mês, mês passado, desde o início) soma chamados, bugs e quedas evitados, pontos poupados e dias de NT ganhos.
+- Os números são **esperados**, não contados: a cada dia soma-se a diferença de probabilidade. O que deixou de acontecer não é observável, e contar assim não muda os sorteios da simulação (o determinismo por seed se mantém).
+
+**Harness (gestor compra um projeto por vez a partir de 15 clientes, o de maior estimativa por ponto de esforço, com reserva de caixa):**
+
+| Medida | Resultado |
+|---|---|
+| 1º ano, pior satisfação (5 seeds) | 63–71 (Fase A: 64–72); quase não sobra caixa para projetos no 1º ano |
+| 3 anos | os 6 projetos concluídos em todas as seeds |
+| Chamados evitados em 3 anos | 1.573–2.351 |
+| Pontos poupados em 3 anos | 136 mil–199 mil (≈ 0,6–0,8 pessoa com habilidade 100, na média do período) |
+| Quedas evitadas | 0: o gestor migra a infraestrutura antes de estourar a capacidade |
+
+**Limitações e achados:**
+- **Monitoramento só vale para quem atrasa a migração de infraestrutura.** Com o gestor do harness, não evitou nada. É coerente (monitorar não substitui capacidade), mas o card mostra "hoje não pouparia pontos" enquanto a infra estiver dentro da capacidade, e a decisão fica clara para o jogador.
+- Acompanhamento fiscal não poupa pontos; dá prazo. A estimativa em pontos não o valoriza, então o gestor do harness o compra quando não há outro disponível.
+- O acúmulo de caixa no fim do 3º ano continua (R$ 1,9–3,1 milhões). Os projetos são baratos perto disso; o problema é de sumidouro de dinheiro e fica para as fases C–E.
+- O "avisa antes" do monitoramento (alerta de incidente) não entrou: só os fatores numéricos.

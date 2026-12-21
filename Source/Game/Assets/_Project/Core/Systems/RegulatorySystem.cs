@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Game.Core.Config;
 using Game.Core.Events;
 using Game.Core.Kernel;
@@ -112,7 +112,10 @@ namespace Game.Core.Systems
             string template = _config.TechnicalNoteTemplates[_rng.NextInt(0, _config.TechnicalNoteTemplates.Count)];
             int baseEffort = _rng.NextInt(_config.TechnicalNoteMinEffort, _config.TechnicalNoteMaxEffort + 1);
             int effort = (int)Math.Round(baseEffort * (1.0 + _config.TechnicalNoteEffortPerFeature * _state.Product.Features.Count));
-            long effective = now.TotalMinutes + DaysToMinutes(_rng.NextInt(_config.TechnicalNoteLeadMinDays, _config.TechnicalNoteLeadMaxDays + 1));
+            // Acompanhamento fiscal: a equipe fica sabendo da mudança antes da publicação oficial.
+            int extraDays = Operations.Effects(_config, _state).NoteExtraLeadDays;
+            long effective = now.TotalMinutes + DaysToMinutes(_rng.NextInt(_config.TechnicalNoteLeadMinDays, _config.TechnicalNoteLeadMaxDays + 1) + extraDays);
+            if (extraDays > 0) Operations.Record(_state, noteDays: extraDays);
             string code = NextCode(now.Year);
 
             var task = Backlog.Add(_state, _bus, now, template, TaskKind.Regulatory, effort);

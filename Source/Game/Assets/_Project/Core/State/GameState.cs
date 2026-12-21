@@ -60,7 +60,35 @@ namespace Game.Core.State
         public long LoanInstallmentCents;
         public int LoanInstallmentsLeft;
 
+        /// <summary>Projetos internos de operação concluídos, na ordem de conclusão (esquema v6).</summary>
+        public List<string> CompletedProjects = new List<string>();
+        /// <summary>Retorno estimado dos projetos: mês corrente, último mês fechado e acumulado (esquema v6).</summary>
+        public OperationsReport Operations = new OperationsReport();
+
         public int AllocateId() => NextId++;
+    }
+
+    /// <summary>
+    /// Retorno realizado dos projetos de operação. Os valores são esperados (diferença de probabilidade
+    /// por sorteio), não contagem de eventos que deixaram de acontecer, que não é observável.
+    /// </summary>
+    [Serializable]
+    public sealed class OperationsReport
+    {
+        public OperationsCounters ThisMonth = new OperationsCounters();
+        public OperationsCounters LastMonth = new OperationsCounters();
+        public OperationsCounters Total = new OperationsCounters();
+    }
+
+    [Serializable]
+    public sealed class OperationsCounters
+    {
+        public double TicketsAvoided;
+        public double BugsAvoided;
+        public double IncidentsAvoided;
+        /// <summary>Pontos de trabalho poupados: chamados, bugs e incidentes evitados e entregas mais rápidas.</summary>
+        public double PointsSaved;
+        public int NoteDaysGained;
     }
 
     public enum FounderFocus

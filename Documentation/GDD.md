@@ -1,4 +1,4 @@
-# GDD — Tycoon de Tecnologia Fiscal (título provisório)
+﻿# GDD — Tycoon de Tecnologia Fiscal (título provisório)
 
 > Versão 0.1 · Fase 0 (pré-produção) · Documento vivo: toda decisão nova entra aqui ou em `Decisoes.md`.
 
@@ -96,6 +96,8 @@ Contratos/clientes ──► backlog (features, bugs, obrigações fiscais)
 - **Indicação:** satisfação média ≥ 70 no início do mês dá +1 de reputação. A captação diária escala com a reputação.
 
 **Alavancas do 1º ano (2026-12-20, save v5):** o vale entre ~27 clientes (o fundador sozinho satura) e ~45 (a primeira contratação se paga) continua existindo, mas o jogador o vê chegar e tem como atravessá-lo. Valores e resultado do harness em `Plano-Inicio-e-Investimentos.md`, seção 7.
+
+**Projetos de operação (2026-12-20, save v6):** o painel Investir tem três frentes: Operação, Comercial e Pessoas. Em Operação, além da infraestrutura, há seis projetos internos (base de conhecimento, testes automatizados, acompanhamento fiscal, monitoramento, portal do cliente e CI/CD). Eles custam caixa e pontos da equipe e reduzem para sempre o custo de servir cada cliente. É a escolha entre "crescer" (marketing, linhas) e "aguentar crescer". Cada card mostra quanto pouparia hoje, e o relatório mostra o retorno realizado. Valores em `Plano-Inicio-e-Investimentos.md`, seção 8.
 - **Carga:** demanda semanal estimada ÷ capacidade da equipe, na barra superior; o painel Clientes diz até quantos clientes a equipe atual aguenta.
 - **Foco do fundador:** Desenvolvimento, Suporte (chamados primeiro, 1,5×) ou Vendas (+0,3 cliente/dia, não programa).
 - **Limite de vendas:** clientes além do limite mensal vão para uma fila de espera; metade desiste a cada mês e as desistências custam reputação.

@@ -17,6 +17,7 @@ namespace Game.Infrastructure.Save
             serializer.RegisterMigration(2, V2ToV3);
             serializer.RegisterMigration(3, V3ToV4);
             serializer.RegisterMigration(4, V4ToV5);
+            serializer.RegisterMigration(5, V5ToV6);
         }
 
         /// <summary>
@@ -133,6 +134,15 @@ namespace Game.Infrastructure.Save
             if (state["Tasks"] is JArray tasks)
                 foreach (var t in tasks)
                     if (t is JObject task && task["OutsourcedUntilMinutes"] == null) task["OutsourcedUntilMinutes"] = 0;
+        }
+
+        /// <summary>v5 → v6: nenhum projeto de operação concluído e relatório zerado.</summary>
+        public static void V5ToV6(JObject root)
+        {
+            if (!(root["State"] is JObject state)) throw new Core.Save.SaveFormatException("Save v5 sem estado.");
+            if (state["CompletedProjects"] == null) state["CompletedProjects"] = new JArray();
+            if (state["Operations"] == null)
+                state["Operations"] = JObject.FromObject(new OperationsReport());
         }
 
         /// <summary>O enum é gravado como texto (StringEnumConverter), mas aceita número por robustez.</summary>

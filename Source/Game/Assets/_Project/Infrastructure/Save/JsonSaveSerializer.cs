@@ -118,6 +118,9 @@ namespace Game.Infrastructure.Save
             if (s.LoanBalanceCents < 0 || s.LoanInstallmentCents < 0 || s.LoanInstallmentsLeft < 0
                 || (s.LoanInstallmentsLeft == 0) != (s.LoanBalanceCents == 0))
                 throw new SaveFormatException("Empréstimo inconsistente.");
+            if (s.CompletedProjects == null || s.Operations == null || s.Operations.ThisMonth == null
+                || s.Operations.LastMonth == null || s.Operations.Total == null)
+                throw new SaveFormatException("Projetos de operação ausentes no save.");
             if (s.Employees.Count == 0 || !s.Employees.Exists(e => e != null && e.IsFounder))
                 throw new SaveFormatException("Save sem fundador.");
             foreach (var c in s.Clients)

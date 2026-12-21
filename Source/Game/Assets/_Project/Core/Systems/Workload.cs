@@ -34,7 +34,11 @@ namespace Game.Core.Systems
         }
 
         /// <summary>Demanda semanal esperada com <paramref name="clients"/> clientes e o produto atual.</summary>
-        public static double WeeklyDemand(SimulationConfig config, GameState state, int clients)
+        public static double WeeklyDemand(SimulationConfig config, GameState state, int clients) =>
+            WeeklyDemand(config, state, clients, Operations.Effects(config, state));
+
+        /// <summary>Demanda semanal com um conjunto hipotético de efeitos de operação (para estimar projetos).</summary>
+        public static double WeeklyDemand(SimulationConfig config, GameState state, int clients, OperationsEffects ops)
         {
             if (!state.Product.IsMarketReady) return 0.0;
             double avgBug = (config.BugMinEffort + config.BugMaxEffort) / 2.0;
@@ -44,13 +48,13 @@ namespace Game.Core.Systems
                 * (1.0 + config.TechnicalNoteEffortPerFeature * state.Product.Features.Count);
             double noteIntervalWeeks = (config.TechnicalNoteIntervalMinDays + config.TechnicalNoteIntervalMaxDays) / 2.0 / 7.0;
 
-            double bugsPerDay = Math.Min(config.BugMaxDailyChance, config.BugBaseDailyChance + config.BugChancePerClient * clients);
-            double ticketsPerDay = Math.Min(config.TicketMaxPerDay, config.TicketDailyChancePerClient * clients);
+            double bugsPerDay = Math.Min(config.BugMaxDailyChance, config.BugBaseDailyChance + config.BugChancePerClient * clients) * ops.BugFactor;
+            double ticketsPerDay = Math.Min(config.TicketMaxPerDay, config.TicketDailyChancePerClient * ops.TicketFactor * clients);
             double requestsPerWeek = clients >= config.ClientRequestMinClients ? config.ClientRequestMonthlyChance * 12.0 / 52.0 : 0.0;
 
+            // CI/CD acelera features e Notas Técnicas: em pontos da equipe, é demanda menor.
             return 7.0 * (bugsPerDay * avgBug + ticketsPerDay * avgTicket)
-                + requestsPerWeek * avgRequest
-                + avgNote / Math.Max(1.0, noteIntervalWeeks);
+                + (requestsPerWeek * avgRequest + avgNote / Math.Max(1.0, noteIntervalWeeks)) / ops.DeliverySpeed;
         }
 
         /// <summary>Carga atual: demanda ÷ capacidade. 0 sem produto no mercado; infinito sem capacidade.</summary>

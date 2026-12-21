@@ -17,8 +17,9 @@ namespace Game.Core.Save
         /// cliente de origem e data de conclusão das tarefas (chamados de suporte e poda).
         /// v4 = infraestrutura, campanha de marketing, último treinamento e módulos contratados por cliente.
         /// v5 = foco do fundador, limite de vendas e lista de espera, estágio, freelancer e empréstimo.
+        /// v6 = projetos internos de operação concluídos e relatório de retorno.
         /// </summary>
-        public const int CurrentSchemaVersion = 5;
+        public const int CurrentSchemaVersion = 6;
 
         public int SchemaVersion = CurrentSchemaVersion;
         /// <summary>Versão do jogo que gravou o arquivo (diagnóstico; não usada para compatibilidade).</summary>

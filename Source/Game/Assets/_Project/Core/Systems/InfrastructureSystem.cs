@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Game.Core.Config;
 using Game.Core.Events;
 using Game.Core.Kernel;
@@ -31,8 +31,12 @@ namespace Game.Core.Systems
         public static InfraLevelDefinition Level(SimulationConfig config, GameState state) =>
             config.InfraLevels[Math.Max(0, Math.Min(config.InfraLevels.Count - 1, state.InfraLevel))];
 
-        /// <summary>Chance diária de incidente com a carteira atual (0 dentro da capacidade).</summary>
-        public static double IncidentChance(SimulationConfig config, GameState state)
+        /// <summary>Chance diária de incidente com a carteira atual, já com o monitoramento (0 dentro da capacidade).</summary>
+        public static double IncidentChance(SimulationConfig config, GameState state) =>
+            RawIncidentChance(config, state) * Operations.Effects(config, state).IncidentChanceFactor;
+
+        /// <summary>Chance diária de incidente sem os projetos de operação.</summary>
+        public static double RawIncidentChance(SimulationConfig config, GameState state)
         {
             int capacity = Level(config, state).ClientCapacity;
             int clients = state.Clients.Count;
@@ -44,11 +48,20 @@ namespace Game.Core.Systems
         public void Tick(in TickContext context)
         {
             if (!context.Now.IsStartOfDay || !_state.Product.IsMarketReady) return;
-            double chance = IncidentChance(_config, _state);
-            if (chance <= 0 || !_rng.Chance(chance)) return;
+            double raw = RawIncidentChance(_config, _state);
+            if (raw <= 0) return;
+            var ops = Operations.Effects(_config, _state);
+            double chance = raw * ops.IncidentChanceFactor;
+            if (ops.IncidentChanceFactor < 1.0)
+            {
+                double avoided = raw - chance;
+                Operations.Record(_state, incidents: avoided, points: avoided * Operations.AverageIncidentEffort(_config));
+            }
+            if (!_rng.Chance(chance)) return;
 
+            double penalty = _config.InfraIncidentSatisfactionPenalty * ops.IncidentPenaltyFactor;
             foreach (var client in _state.Clients)
-                client.Satisfaction = Math.Max(0.0, client.Satisfaction - _config.InfraIncidentSatisfactionPenalty);
+                client.Satisfaction = Math.Max(0.0, client.Satisfaction - penalty);
             var task = Backlog.Add(_state, _bus, context.Now, IncidentId, TaskKind.Bug,
                 _rng.NextInt(_config.InfraIncidentMinEffort, _config.InfraIncidentMaxEffort + 1));
             _bus.Publish(new InfraIncident(context.Now, task.Id, _state.Clients.Count, Level(_config, _state).ClientCapacity));

@@ -1,4 +1,4 @@
-# Registro de decisões
+﻿# Registro de decisões
 
 | Data | Decisão | Alternativas consideradas | Motivo |
 |---|---|---|---|
@@ -46,6 +46,7 @@
   - **Não resolvido:** a crise do 1º ano, quando o fundador sozinho afoga com cerca de 40–60 clientes. O gestor não contrata porque exige 3 meses de reserva, e um jogador humano provavelmente contrataria antes.
 - 2026-12-20: Fase A do plano do 1º ano (save v5): medidor de carga, foco do fundador, limite de vendas com fila de espera, estagiário, freelancer e empréstimo. O harness ganhou um gestor que usa as alavancas, e o critério do plano virou teste: com elas, a pior satisfação média do 1º ano fica em 64–72 nos 5 seeds; o mesmo gestor sem elas cai para 5–10, com 79–102 cancelamentos. O que mais pesou foi contratar quando a receita já paga a folha nova (1 mês de reserva em vez de 3), financiado por empréstimo quando a carga passa de 80%. O gestor nunca precisou do freelancer. A pendência "crise do 1º ano" do item acima fica resolvida no harness; falta confirmar jogando.
 - 2026-12-20: no primeiro play-test da Fase A, todo o texto da UI saiu corrompido (glifos gigantes e sobrepostos), já no menu, que não mudou. A segunda execução do mesmo executável saiu correta. Na execução ruim a janela abriu com 1600×887 em vez de 1600×900. Hipótese não confirmada: atlas dinâmico de fontes do UI Toolkit invalidado no D3D12 durante o redimensionamento inicial. **Pendente:** reproduzir; se repetir, testar com `-force-d3d11` e com atlas estático.
+  - 2026-12-20, tentativa de reprodução: 3 execuções normais saíram corretas (1600×900). Em mais 2, a janela foi redimensionada à força 1 s e 3 s depois de abrir: terminaram em 1600×887, como na execução ruim, e o texto saiu correto. **O redimensionamento sozinho não reproduz o defeito**, e a hipótese acima perde força. Segue sem causa conhecida: 1 ocorrência em 7 execuções.
 - 2026-12-20: a captura do menu feita aos 1,5–3 s após abrir saiu escura. Era o fade da splash "Made with Unity", obrigatória na licença Personal, e não um defeito.
 
 ## Pendentes
